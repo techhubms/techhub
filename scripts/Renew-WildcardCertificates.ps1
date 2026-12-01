@@ -427,13 +427,22 @@ if ($DryRun) {
 
                 # The hostname bindings keep pointing at the previous certificate's thumbprint until
                 # they are rebound, so the renewed certificate would otherwise not be served.
+                # Use the ARM API directly: `az webapp config ssl bind` crashes on wildcard
+                # certificates when Azure returns a null host_names value.
                 $thumbprint = "$newThumbprint".Trim()
                 Write-Detail "Binding the new certificate to '$WebAppName'..."
-                az webapp config ssl bind `
-                    --name $WebAppName `
-                    --resource-group $ResourceGroup `
-                    --certificate-thumbprint $thumbprint `
-                    --ssl-type SNI `
+                $bindingUri = "https://management.azure.com/subscriptions/$subscriptionId/resourceGroups/$ResourceGroup/providers/Microsoft.Web/sites/$WebAppName/hostNameBindings/$([System.Uri]::EscapeDataString($domain.Wildcard))?api-version=2023-12-01"
+                $bindingBody = [ordered]@{
+                    properties = [ordered]@{
+                        sslState     = 'SniEnabled'
+                        thumbprint   = $thumbprint
+                        hostNameType = 'Verified'
+                    }
+                } | ConvertTo-Json -Compress
+                az rest `
+                    --method PUT `
+                    --url $bindingUri `
+                    --body $bindingBody `
                     --output none --only-show-errors
                 if ($LASTEXITCODE -ne 0) {
                     Write-Warning "Binding certificate '$($domain.CertName)' to '$WebAppName' failed. Redeploy the applications (./scripts/Deploy-Applications.ps1) to rebind it."
