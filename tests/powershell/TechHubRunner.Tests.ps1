@@ -1,3 +1,5 @@
+using module ../../scripts/TechHubRunner.psm1
+
 Describe "Start-PostgresContainer" {
     BeforeEach {
         $state = [pscustomobject]@{
