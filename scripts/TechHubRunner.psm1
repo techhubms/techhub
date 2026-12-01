@@ -172,7 +172,7 @@ function Start-PostgresContainer {
 
         When the dev container stops, its Docker-in-Docker daemon is killed without stopping
         PostgreSQL. After that, Docker can fail to start the old container with
-        "RWLayer of container ... is unexpectedly nil". When starting fails, the container is
+        "RWLayer of container ... is unexpectedly nil". For that error only, the container is
         removed and recreated once. This is safe because the data lives in the bind mount.
 
     .PARAMETER TimeoutSeconds
@@ -197,9 +197,21 @@ function Start-PostgresContainer {
     Write-Host "  Ensuring PostgreSQL container is running..." -ForegroundColor Gray
     $composeOutput = docker compose up -d postgres 2>&1
     if ($LASTEXITCODE -ne 0) {
+        if (($composeOutput -join "`n") -notmatch 'RWLayer of container .+ is unexpectedly nil') {
+            Write-Host "✗ Failed to start the PostgreSQL container:" -ForegroundColor Red
+            $composeOutput | ForEach-Object { Write-Host "    $_" -ForegroundColor Red }
+            return $false
+        }
+
         Write-Host "  Could not start the existing PostgreSQL container, recreating it (data is kept):" -ForegroundColor Yellow
         $composeOutput | ForEach-Object { Write-Host "    $_" -ForegroundColor Gray }
-        docker compose rm --force --stop postgres 2>&1 | ForEach-Object { Write-Host "    $_" -ForegroundColor Gray }
+        $removeOutput = docker compose rm --force --stop postgres 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "✗ Failed to remove the PostgreSQL container:" -ForegroundColor Red
+            $removeOutput | ForEach-Object { Write-Host "    $_" -ForegroundColor Red }
+            return $false
+        }
+        $removeOutput | ForEach-Object { Write-Host "    $_" -ForegroundColor Gray }
         $composeOutput = docker compose up -d postgres 2>&1
         if ($LASTEXITCODE -ne 0) {
             Write-Host "✗ Failed to start the PostgreSQL container:" -ForegroundColor Red
