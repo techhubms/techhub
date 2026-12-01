@@ -112,6 +112,22 @@ This is the easiest way to run and debug the application.
 
 ## Troubleshooting
 
+### File Watching in Dev Containers
+
+`DOTNET_USE_POLLING_FILE_WATCHER=false` switches `dotnet watch` to native file-change notifications. It does not disable watching, and avoids polling the entire directory tree. Use this setting when the .NET polling watcher crashes with a duplicate-file exception.
+
+On Windows-mounted workspaces, native notifications may miss edits made outside the container. If an edit does not trigger a rebuild or reload, restart the application. This setting has no effect on deployed applications.
+
+### Development Certificate Trust
+
+The devcontainer includes both the system certificates and the user's development-certificate trust directory in `SSL_CERT_DIR`. OpenSSL needs both paths to recognize the certificate trusted by Aspire. Rebuild the devcontainer after changing its environment configuration.
+
+For an existing PowerShell terminal, set `$env:SSL_CERT_DIR = "/usr/lib/ssl/certs:$HOME/.aspnet/dev-certs/trust"` before running the application. This addresses the `PartiallyFailedToTrustTheCertificate` warning without disabling certificate validation. It does not change certificate trust in the Windows host's browser.
+
+### Aspire Dependencies
+
+The AppHost uses `Microsoft.NET.Sdk` and the centrally managed `Aspire.Hosting.AppHost` and `Aspire.Hosting.Dotnet` packages. Aspire 17 made the separate `Aspire.AppHost.Sdk` obsolete, so it is no longer pinned in the project file. Service project references remain build-only dependencies.
+
 ### Database Schema Changes
 
 If you encounter database-related errors after pulling code changes (especially errors about missing or renamed columns), you may need to rebuild the databases from scratch.

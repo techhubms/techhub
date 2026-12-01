@@ -48,7 +48,8 @@
   // In a dev container the managed identity probe (169.254.169.254) fails with a fatal error, so DefaultAzureCredential
   // never reaches the Azure CLI credential. 'dev' limits it to the developer credentials (az login, VS Code, azd, ...).
   "containerEnv": {
-    "AZURE_TOKEN_CREDENTIALS": "dev"
+    "AZURE_TOKEN_CREDENTIALS": "dev",
+    "SSL_CERT_DIR": "/usr/lib/ssl/certs:/home/vscode/.aspnet/dev-certs/trust"
   },
   "forwardPorts": [
     5001,
