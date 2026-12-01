@@ -1,7 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <Sdk Name="Aspire.AppHost.Sdk" Version="13.1.2" />
-
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
@@ -23,8 +21,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\TechHub.Api\TechHub.Api.csproj" />
-    <ProjectReference Include="..\TechHub.Web\TechHub.Web.csproj" />
+    <!-- Keep the service projects in the build/watch graph without referencing their assemblies. -->
+    <ProjectReference Include="..\TechHub.Api\TechHub.Api.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\TechHub.Web\TechHub.Web.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>
