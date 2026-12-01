@@ -64,6 +64,47 @@ public class AdminEndpointsTests : IClassFixture<TechHubIntegrationTestApiFactor
     }
 
     [Fact]
+    public async Task GetProcessingJobs_WithFilters_PassesThemToTheRepository()
+    {
+        // Arrange — each nonmatching job differs in exactly one filter.
+        var jobType = $"filter-test-{Guid.NewGuid():N}";
+        var otherJobType = $"{jobType}-other";
+        using var scope = _factory.Services.CreateScope();
+        var connection = scope.ServiceProvider.GetRequiredService<IDbConnection>();
+        const string InsertSql = """
+            INSERT INTO content_processing_jobs (status, job_type, trigger_type)
+            VALUES (@Status, @JobType, @TriggerType)
+            RETURNING id
+            """;
+
+        try
+        {
+            var matchingId = await connection.ExecuteScalarAsync<long>(InsertSql, new { Status = "failed", JobType = jobType, TriggerType = "manual" });
+            var otherStatusId = await connection.ExecuteScalarAsync<long>(InsertSql, new { Status = "completed", JobType = jobType, TriggerType = "manual" });
+            var otherTypeId = await connection.ExecuteScalarAsync<long>(InsertSql, new { Status = "failed", JobType = otherJobType, TriggerType = "manual" });
+            var otherTriggerId = await connection.ExecuteScalarAsync<long>(InsertSql, new { Status = "failed", JobType = jobType, TriggerType = "scheduled" });
+
+            // Act
+            var response = await _client.GetAsync(
+                $"/api/admin/processing/jobs?count=100&status=failed&jobType={jobType}&triggerType=manual",
+                TestContext.Current.CancellationToken);
+
+            // Assert
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var jobs = await response.Content.ReadFromJsonAsync<List<ContentProcessingJob>>(TestContext.Current.CancellationToken);
+            jobs.Should().NotBeNull();
+            jobs!.Select(j => j.Id).Should().ContainSingle().Which.Should().Be(matchingId);
+            jobs.Select(j => j.Id).Should().NotContain([otherStatusId, otherTypeId, otherTriggerId]);
+        }
+        finally
+        {
+            await connection.ExecuteAsync(
+                "DELETE FROM content_processing_jobs WHERE job_type IN (@JobType, @OtherJobType)",
+                new { JobType = jobType, OtherJobType = otherJobType });
+        }
+    }
+
+    [Fact]
     public async Task GetProcessingJobById_WithNonExistentId_ReturnsNotFound()
     {
         // Act
