@@ -207,28 +207,30 @@ Describe "Renew-WildcardCertificates" {
             $deploys[1] | Should -Match 'certResourceName=wildcard-xebia-ms'
         }
 
-        It "Rebinds each renewed certificate to the web app using the thumbprint from the deployment" {
+        It "Rebinds each renewed wildcard hostname through the App Service REST API" {
             $result = Invoke-ScriptUnderTest $scriptPath @{ Email = 'a@b.c' }
 
             $result.ExitCode | Should -Be 0
             $deploys = @(Get-CliCalls $cli '^az deployment group create')
             $deploys[0] | Should -Match '--query properties\.outputs\.thumbprint\.value --output tsv'
-            $binds = @(Get-CliCalls $cli '^az webapp config ssl bind')
-            $binds | Should -HaveCount 2
-            foreach ($bind in $binds) {
-                $bind | Should -Match '--name app-techhub-web-prod --resource-group rg-techhub-prod --certificate-thumbprint ABC123THUMB --ssl-type SNI'
+            $bindings = @(Get-CliCalls $cli '^az rest --method PUT')
+            $bindings | Should -HaveCount 2
+            $bindings[0] | Should -Match '/sites/app-techhub-web-prod/hostNameBindings/%2A\.hub\.ms\?api-version=2023-12-01'
+            $bindings[1] | Should -Match '/sites/app-techhub-web-prod/hostNameBindings/%2A\.xebia\.ms\?api-version=2023-12-01'
+            foreach ($binding in $bindings) {
+                $binding | Should -Match '--body \{"properties":\{"sslState":"SniEnabled","thumbprint":"ABC123THUMB","hostNameType":"Verified"\}\}'
             }
         }
 
         It "Exits 1 after cleanup when binding a certificate fails" {
-            Add-CliRule $cli 'az' '^az webapp config ssl bind' '' -ExitCode 1 -First
+            Add-CliRule $cli 'az' '^az rest --method PUT' '' -ExitCode 1 -First
 
             $result = Invoke-ScriptUnderTest $scriptPath @{ Email = 'a@b.c' }
 
             $result.ExitCode | Should -Be 1
             $result.Output | Should -Match "Binding certificate 'wildcard-hub-ms' to 'app-techhub-web-prod' failed"
             $result.Output | Should -Match 'not live on .app-techhub-web-prod.: wildcard-hub-ms'
-            @(Get-CliCalls $cli '^az webapp config ssl bind') | Should -HaveCount 2
+            @(Get-CliCalls $cli '^az rest --method PUT') | Should -HaveCount 2
             @(Get-CliCalls $cli '^az keyvault network-rule remove') | Should -HaveCount 1
             $result.Output | Should -Match 'Cleaned up temporary config'
         }
@@ -238,7 +240,7 @@ Describe "Renew-WildcardCertificates" {
 
             Invoke-ScriptUnderTest $scriptPath @{ Email = 'a@b.c' } | Out-Null
 
-            @(Get-CliCalls $cli '^az webapp config ssl bind') | Should -BeNullOrEmpty
+            @(Get-CliCalls $cli '^az rest --method PUT') | Should -BeNullOrEmpty
         }
 
         It "Uses the App Service plan resource group when it differs from ResourceGroup" {
