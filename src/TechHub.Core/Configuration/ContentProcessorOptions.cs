@@ -44,8 +44,8 @@ public class ContentProcessorOptions
     public int FailedUrlRetentionDays { get; init; } = 7;
 
     /// <summary>
-    /// Number of recent processing jobs to keep when purging old records.
-    /// Older jobs beyond this count are deleted during each run.
+    /// Number of recent scheduled, completed content-processing jobs to keep when purging old records.
+    /// Other job types and statuses are not purged.
     /// </summary>
     public int PurgeJobKeepCount { get; init; } = 500;
 

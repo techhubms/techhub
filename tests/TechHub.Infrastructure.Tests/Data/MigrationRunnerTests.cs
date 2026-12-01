@@ -335,6 +335,275 @@ public class MigrationRunnerTests : IClassFixture<MigrationDatabaseFixture>
         (await connection.ExecuteScalarAsync<long?>("SELECT find_feature_id_by_name('Insights')")).Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunMigrationsAsync_CopilotCreditAliases_MergesContentAliasesAndEvents(bool targetHasThumbnail)
+    {
+        // Arrange
+        const string MergeScript = "066_merge_copilot_ai_credits.sql";
+        var ct = TestContext.Current.CancellationToken;
+        await using var connection = await OpenFreshDatabaseAsync(ct);
+        await connection.ExecuteAsync("""
+            CREATE TABLE _migrations (script_name TEXT PRIMARY KEY, executed_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+            INSERT INTO _migrations (script_name) VALUES (@Name);
+            """, new { Name = MergeScript });
+        var runner = CreateRunner(connection);
+        await runner.RunMigrationsAsync(ct);
+        var targetId = await connection.QuerySingleAsync<long>("""
+            SELECT f.id FROM product_features f JOIN products p ON p.id = f.product_id
+            WHERE p.name = 'GitHub Copilot' AND f.name = 'Token-based billing'
+            """);
+        var sourceId = await connection.QuerySingleAsync<long>("""
+            SELECT f.id FROM product_features f JOIN products p ON p.id = f.product_id
+            WHERE p.name = 'GitHub Copilot' AND f.name = 'AI credits'
+            """);
+        await connection.ExecuteAsync("""
+            UPDATE product_features SET description = 'Canonical billing description', release_date = 2 WHERE id = @Target;
+            UPDATE product_features SET description = 'Credit unit description', release_date = 1 WHERE id = @Source;
+            INSERT INTO product_feature_aliases (feature_id, alias)
+            VALUES (@Source, 'Custom credit unit'), (@Target, 'AI CREDIT');
+            INSERT INTO content_items
+                (collection_name, slug, title, author, date_epoch, primary_section_name, external_url,
+                 feed_name, excerpt, content, tags_csv, content_hash)
+            SELECT 'news', slug, slug, '', 0, 'github-copilot', 'https://example.com/' || slug,
+                   (SELECT name FROM rss_feed_configs ORDER BY name LIMIT 1), '', '', '', slug
+            FROM (VALUES ('credit-source'), ('credit-target'), ('credit-shared')) v (slug);
+            INSERT INTO product_feature_content (feature_id, collection_name, item_slug, is_thumbnail, sort_order)
+            VALUES (@Source, 'news', 'credit-source', TRUE, 2),
+                   (@Source, 'news', 'credit-shared', FALSE, 3),
+                   (@Target, 'news', 'credit-target', @HasThumbnail, 4),
+                   (@Target, 'news', 'credit-shared', FALSE, 9);
+            INSERT INTO content_timeline_events
+                (collection_name, item_slug, kind, product, feature, description, event_date,
+                 date_precision, date_source, extracted_from, product_id, feature_id)
+            SELECT 'news', 'credit-source', 'launch', 'GitHub Copilot', 'AI credits', 'Original credit event',
+                   '2026-06-01', 'day', 'explicit', origin, find_product_id('GitHub Copilot'), @Source
+            FROM (VALUES ('catalog'), ('source')) v (origin);
+            DELETE FROM _migrations WHERE script_name = @Name;
+            """, new { Target = targetId, Source = sourceId, HasThumbnail = targetHasThumbnail, Name = MergeScript });
+        var targetIdentity = await connection.QuerySingleAsync<string>("""
+            SELECT jsonb_build_array(slug, release_date)::text FROM product_features WHERE id = @Target
+            """, new { Target = targetId });
+
+        // Act
+        await runner.RunMigrationsAsync(ct);
+
+        // Assert
+        (await connection.ExecuteScalarAsync<bool>(
+            "SELECT EXISTS (SELECT 1 FROM product_features WHERE id = @Source)", new { Source = sourceId }))
+            .Should().BeFalse();
+        (await connection.QueryAsync<long>("""
+            SELECT r.out_feature_id
+            FROM (VALUES ('AI credits'), ('AI credit'), ('GitHub AI credits'), ('Custom credit unit'), ('Usage-based billing')) v (name)
+            CROSS JOIN LATERAL resolve_event_catalog('GitHub Copilot', v.name) r
+            """)).Should().OnlyContain(id => id == targetId).And.HaveCount(5);
+        (await connection.QueryAsync<string>("""
+            SELECT item_slug FROM product_feature_content WHERE feature_id = @Target ORDER BY item_slug
+            """, new { Target = targetId })).Should().Equal("credit-shared", "credit-source", "credit-target");
+        (await connection.QuerySingleAsync<string>("""
+            SELECT item_slug FROM product_feature_content WHERE feature_id = @Target AND is_thumbnail
+            """, new { Target = targetId })).Should().Be(targetHasThumbnail ? "credit-target" : "credit-source");
+        (await connection.QuerySingleAsync<int>("""
+            SELECT sort_order FROM product_feature_content WHERE feature_id = @Target AND item_slug = 'credit-shared'
+            """, new { Target = targetId })).Should().Be(9);
+        (await connection.QuerySingleAsync<string>(
+            "SELECT description FROM product_features WHERE id = @Target", new { Target = targetId }))
+            .Should().Contain("Canonical billing description").And.Contain("Credit unit description");
+        (await connection.QuerySingleAsync<string>("""
+            SELECT jsonb_build_array(slug, release_date)::text FROM product_features WHERE id = @Target
+            """, new { Target = targetId })).Should().Be(targetIdentity);
+        (await connection.QueryAsync<long>("""
+            SELECT feature_id FROM content_timeline_events
+            WHERE item_slug = 'credit-source' AND feature = 'AI credits' AND description = 'Original credit event'
+            ORDER BY extracted_from
+            """)).Should().Equal(targetId, targetId);
+
+        // A replay must not recreate the card, duplicate links, or append its description again.
+        var description = await connection.QuerySingleAsync<string>(
+            "SELECT description FROM product_features WHERE id = @Target", new { Target = targetId });
+        await connection.ExecuteAsync("DELETE FROM _migrations WHERE script_name = @Name", new { Name = MergeScript });
+        await runner.RunMigrationsAsync(ct);
+        (await connection.QuerySingleAsync<string>(
+            "SELECT description FROM product_features WHERE id = @Target", new { Target = targetId })).Should().Be(description);
+    }
+
+    [Fact]
+    public async Task RunMigrationsAsync_CopilotCatalogCorrections_PreservesCurationAndCorrectsOwners()
+    {
+        // Arrange
+        const string Script = "067_correct_undated_copilot_features.sql";
+        var ct = TestContext.Current.CancellationToken;
+        await using var connection = await OpenFreshDatabaseAsync(ct);
+        await connection.ExecuteAsync("""
+            CREATE TABLE _migrations (script_name TEXT PRIMARY KEY, executed_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+            INSERT INTO _migrations (script_name) VALUES (@Name);
+            """, new { Name = Script });
+        var runner = CreateRunner(connection);
+        await runner.RunMigrationsAsync(ct);
+        var memoryId = await connection.QuerySingleAsync<long>(
+            "SELECT find_feature_id(find_product_id('GitHub Copilot'), 'Copilot Memory')");
+        var scanId = await connection.QuerySingleAsync<long>(
+            "SELECT find_feature_id(find_product_id('GitHub Advanced Security'), 'AI Scan')");
+        await connection.ExecuteAsync("""
+            UPDATE product_features SET description = 'Curated memory description', release_date = 100 WHERE id = @Memory;
+            UPDATE product_features SET description = 'Shared repository facts', release_date = 99
+            WHERE product_id = find_product_id('GitHub Copilot') AND name = 'Shared memory';
+            INSERT INTO product_feature_aliases (feature_id, alias)
+            SELECT id, 'Shared repository facts' FROM product_features
+            WHERE product_id = find_product_id('GitHub Copilot') AND name = 'Shared memory';
+            INSERT INTO content_items
+                (collection_name, slug, title, author, date_epoch, primary_section_name, external_url,
+                 feed_name, excerpt, content, tags_csv, content_hash)
+            SELECT 'news', slug, slug, '', 0, 'github-copilot', 'https://example.com/' || slug,
+                   (SELECT name FROM rss_feed_configs ORDER BY name LIMIT 1), '', '', '', slug
+            FROM (VALUES ('memory-source'), ('memory-target'), ('security-canvas-source')) v (slug);
+            INSERT INTO product_feature_content (feature_id, collection_name, item_slug, is_thumbnail, sort_order)
+            SELECT find_feature_id(find_product_id('GitHub Copilot'), 'Shared memory'), 'news', 'memory-source', TRUE, 3
+            UNION ALL SELECT @Memory, 'news', 'memory-target', TRUE, 8;
+            INSERT INTO content_timeline_events
+                (collection_name, item_slug, kind, product, feature, description, event_date, date_precision,
+                 date_source, extracted_from, product_id, feature_id)
+            SELECT 'news', 'memory-source', 'preview', 'GitHub Copilot', 'Shared memory', 'Original memory event',
+                   '2026-01-15', 'day', 'explicit', origin, find_product_id('GitHub Copilot'),
+                   find_feature_id(find_product_id('GitHub Copilot'), 'Shared memory')
+            FROM (VALUES ('catalog'), ('source')) v (origin);
+            INSERT INTO content_timeline_events
+                (collection_name, item_slug, kind, product, feature, description, event_date, date_precision,
+                 date_source, extracted_from, product_id, feature_id)
+            VALUES ('news', 'security-canvas-source', 'preview', 'GitHub Copilot', 'GitHub security extension',
+                    'Curated canvas event', '2026-10-28', 'day', 'explicit', 'catalog', find_product_id('GitHub Copilot'),
+                    find_feature_id(find_product_id('GitHub Copilot'), 'GitHub security extension'));
+            DELETE FROM _migrations WHERE script_name = @Name;
+            """, new { Memory = memoryId, Name = Script });
+
+        // Act
+        await runner.RunMigrationsAsync(ct);
+
+        // Assert
+        (await connection.QuerySingleAsync<long>(
+            "SELECT find_feature_id(find_product_id('GitHub Copilot'), 'Shared repository facts')")).Should().Be(memoryId);
+        (await connection.QuerySingleAsync<long>(
+            "SELECT find_feature_id(find_product_id('GitHub Code Security'), 'AI Scan')")).Should().Be(scanId);
+        (await connection.QueryAsync<string>("""
+            SELECT p.name || ' / ' || f.name
+            FROM (VALUES
+                (1, 'GitHub Copilot', 'Shared memory'),
+                (2, 'GitHub Copilot', 'GitHub security extension'),
+                (3, 'GitHub Code Security', 'AI Scan'),
+                (4, 'GitHub Code Security', 'Agentic Autofix'),
+                (5, 'GitHub Advanced Security for Azure DevOps', 'Agentic Autofix'),
+                (6, 'Visual Studio Code', 'Local automations'),
+                (7, 'GitHub Copilot', 'Plugin management'),
+                (8, 'GitHub Copilot CLI', 'Settings dashboard')
+            ) v (position, product, feature)
+            CROSS JOIN LATERAL resolve_event_catalog(v.product, v.feature) r
+            JOIN product_features f ON f.id = r.out_feature_id JOIN products p ON p.id = f.product_id
+            ORDER BY v.position
+            """)).Should().Equal(
+                "GitHub Copilot / Copilot Memory", "GitHub Copilot app / Copilot app Security canvas",
+                "GitHub Code Security / AI Scan", "GitHub Code Security / Agentic Autofix",
+                "GitHub Advanced Security for Azure DevOps / Agentic Autofix", "Visual Studio Code / Local automations",
+                "GitHub Copilot / Plugins", "GitHub Copilot CLI / Settings dialog");
+        (await connection.QueryAsync<long>("""
+            SELECT feature_id FROM content_timeline_events
+            WHERE item_slug = 'memory-source' AND feature = 'Shared memory' ORDER BY extracted_from
+            """)).Should().Equal(memoryId, memoryId);
+        (await connection.QuerySingleAsync<string>("""
+            SELECT p.name FROM content_timeline_events e JOIN products p ON p.id = e.product_id
+            WHERE e.item_slug = 'security-canvas-source' AND e.product = 'GitHub Copilot'
+              AND e.feature = 'GitHub security extension' AND e.description = 'Curated canvas event'
+            """)).Should().Be("GitHub Copilot app");
+        (await connection.QuerySingleAsync<string>(
+            "SELECT description FROM product_features WHERE id = @Memory", new { Memory = memoryId }))
+            .Should().Contain("Curated memory description").And.Contain("Shared repository facts");
+        (await connection.QuerySingleAsync<long>(
+            "SELECT release_date FROM product_features WHERE id = @Memory", new { Memory = memoryId })).Should().Be(100);
+        (await connection.QueryAsync<string>("""
+            SELECT item_slug FROM product_feature_content WHERE feature_id = @Memory ORDER BY item_slug
+            """, new { Memory = memoryId })).Should().Equal("memory-source", "memory-target");
+        (await connection.QuerySingleAsync<string>("""
+            SELECT item_slug FROM product_feature_content WHERE feature_id = @Memory AND is_thumbnail
+            """, new { Memory = memoryId })).Should().Be("memory-target");
+        (await connection.ExecuteScalarAsync<int>("""
+            SELECT count(*) FROM product_features WHERE product_id = find_product_id('GitHub Copilot')
+            AND name IN ('Shared memory', 'AI Scan', 'Agentic Autofix', 'GitHub security extension', 'Local automations', 'Plugin management')
+            """)).Should().Be(0);
+
+        var beforeReplay = await connection.QuerySingleAsync<string>(
+            "SELECT description FROM product_features WHERE id = @Memory", new { Memory = memoryId });
+        await connection.ExecuteAsync("DELETE FROM _migrations WHERE script_name = @Name", new { Name = Script });
+        await runner.RunMigrationsAsync(ct);
+        (await connection.QuerySingleAsync<string>(
+            "SELECT description FROM product_features WHERE id = @Memory", new { Memory = memoryId })).Should().Be(beforeReplay);
+    }
+
+    [Fact]
+    public async Task RunMigrationsAsync_CopilotMilestones_AddsOnlySourcedEventsWithoutOverridesOrDuplicates()
+    {
+        // Arrange
+        const string Script = "068_backfill_copilot_feature_milestones.sql";
+        var ct = TestContext.Current.CancellationToken;
+        await using var connection = await OpenFreshDatabaseAsync(ct);
+        await connection.ExecuteAsync("""
+            CREATE TABLE _migrations (script_name TEXT PRIMARY KEY, executed_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+            INSERT INTO _migrations (script_name) VALUES (@Name);
+            """, new { Name = Script });
+        var runner = CreateRunner(connection);
+        await runner.RunMigrationsAsync(ct);
+        await connection.ExecuteAsync("""
+            INSERT INTO content_items
+                (collection_name, slug, title, author, date_epoch, primary_section_name, external_url,
+                 feed_name, excerpt, content, tags_csv, content_hash)
+            SELECT 'news', slug, slug, '', 0, 'github-copilot', url,
+                   (SELECT name FROM rss_feed_configs ORDER BY name LIMIT 1), '', 'Announcement', '', slug
+            FROM (VALUES
+                ('sandboxes-announcement', 'https://github.blog/changelog/2026-06-02-cloud-and-local-sandboxes-for-github-copilot-now-in-public-preview'),
+                ('canvases-announcement', 'https://github.blog/changelog/2026-06-02-expanded-technical-preview-availability-for-the-github-copilot-app'),
+                ('settings-announcement', 'https://github.blog/changelog/2026-06-11-copilot-cli-configure-everything-from-one-place-with-settings'),
+                ('autofix-announcement', 'https://github.blog/changelog/2026-07-10-agentic-autofix-for-code-scanning-alerts-in-public-preview'),
+                ('impact-announcement', 'https://github.blog/changelog/2026-07-22-new-copilot-usage-metrics-impact-dashboard'),
+                ('context-announcement', 'https://github.blog/changelog/2026-09-25-updates-to-github-copilot-for-slack-and-microsoft-teams'),
+                ('continuity-announcement', 'https://github.blog/changelog/2026-10-28-github-copilot-in-vs-code-universe-releases')
+            ) v (slug, url);
+            INSERT INTO content_timeline_events
+                (collection_name, item_slug, kind, product, feature, description, event_date, date_precision,
+                 date_source, extracted_from, product_id, feature_id)
+            VALUES ('news', 'settings-announcement', 'release', 'GitHub Copilot CLI', 'Settings dialog', 'Existing settings event',
+                    '2026-06-11', 'day', 'publication', 'source', find_product_id('GitHub Copilot CLI'),
+                    find_feature_id(find_product_id('GitHub Copilot CLI'), 'Settings dialog')),
+                   ('news', 'continuity-announcement', 'preview', 'GitHub Copilot', 'Other capability', 'Unrelated existing event',
+                    '2026-10-28', 'day', 'publication', 'source', find_product_id('GitHub Copilot'), NULL);
+            DELETE FROM _migrations WHERE script_name = @Name;
+            """, new { Name = Script });
+
+        // Act
+        await runner.RunMigrationsAsync(ct);
+
+        // Assert
+        (await connection.QueryAsync<string>("""
+            SELECT f.name || ' / ' || e.kind || ' / ' || e.event_date::text
+            FROM content_timeline_events e JOIN product_features f ON f.id = e.feature_id
+            WHERE e.item_slug LIKE '%-announcement'
+            ORDER BY f.name
+            """)).Should().Equal("Agentic Autofix / preview / 2026-07-10", "Cloud sandboxes / preview / 2026-06-02",
+                "Conversation context / release / 2026-09-25", "Copilot impact dashboard / launch / 2026-07-22",
+                "Interactive canvases / preview / 2026-06-02",
+                "Session continuity / release / 2026-10-28", "Settings dialog / release / 2026-06-11");
+        (await connection.QuerySingleAsync<int>("SELECT count(*) FROM content_timeline_events")).Should().Be(8);
+        (await connection.QuerySingleAsync<int>("""
+            SELECT count(*) FROM content_timeline_events WHERE extracted_from = 'source'
+              AND description IN ('Existing settings event', 'Unrelated existing event')
+            """)).Should().Be(2);
+        (await connection.QuerySingleAsync<int>("""
+            SELECT count(*) FROM product_features
+            WHERE name IN ('Copilot impact dashboard', 'Session continuity', 'Settings dialog') AND release_date IS NOT NULL
+            """)).Should().Be(0, "milestones belong on the timeline, not in explicit date overrides");
+        await connection.ExecuteAsync("DELETE FROM _migrations WHERE script_name = @Name", new { Name = Script });
+        await runner.RunMigrationsAsync(ct);
+        (await connection.QuerySingleAsync<int>("SELECT count(*) FROM content_timeline_events")).Should().Be(8);
+    }
+
     [Fact]
     public async Task RunMigrationsAsync_CatalogMatchingOptimization_PreservesResolutionAndCatalogData()
     {

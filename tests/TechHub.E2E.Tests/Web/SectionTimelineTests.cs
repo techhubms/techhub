@@ -189,6 +189,30 @@ public class SectionTimelineTests : PlaywrightTestBase, IClassFixture<TimelineTo
     }
 
     [Fact]
+    public async Task SectionTimeline_TextSearch_FiltersEntriesAndCanBeCleared()
+    {
+        await SkipUnlessTimelineIsOpenAsync();
+        await Page.GotoRelativeAsync($"{PageUrl}?since=all&future=show");
+
+        var entries = Page.Locator(".timeline-entry");
+        await Assertions.Expect(entries.First).ToBeVisibleAsync();
+        var firstTitle = (await Page.Locator(".timeline-name").AllTextContentsAsync())
+            .First(title => !string.IsNullOrWhiteSpace(title))
+            .Trim();
+        var search = Page.Locator("#timeline-search");
+
+        await search.FillAsync(firstTitle);
+        await Assertions.Expect(Page.Locator(".timeline-name", new() { HasText = firstTitle })).ToBeVisibleAsync();
+
+        await search.FillAsync("no-such-timeline-entry");
+        await Assertions.Expect(entries).ToHaveCountAsync(0);
+        await Assertions.Expect(Page.Locator(".timeline-empty")).ToContainTextAsync("No dates match your search");
+
+        await search.FillAsync(string.Empty);
+        await Assertions.Expect(entries.First).ToBeVisibleAsync();
+    }
+
+    [Fact]
     public async Task SectionTimeline_ForGitHubCopilot_ShouldNotShowTheSubscriptionTiers()
     {
         await SkipUnlessTimelineIsOpenAsync();

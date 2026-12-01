@@ -87,7 +87,7 @@ public class CatalogBackfillSeedTests : IClassFixture<DatabaseFixture<CatalogBac
         GitHub Copilot|GPT-6.1 Terra|-
         GitHub Copilot|GitHub app for Microsoft Teams|@GitHub in Slack and Teams
         GitHub Copilot|Global default policy|Global default policy
-        GitHub Copilot|Repository plugin defaults and enterprise-managed plugin controls|Plugin management
+        GitHub Copilot|Repository plugin defaults and enterprise-managed plugin controls|Plugins
         GitHub Copilot|Security canvas|Copilot app Security canvas|GitHub Copilot app
         GitHub Copilot|Session persistence|Session continuity
         GitHub Copilot|Slack and Teams integration|@GitHub in Slack and Teams

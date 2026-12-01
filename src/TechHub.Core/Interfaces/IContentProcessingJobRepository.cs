@@ -38,7 +38,8 @@ public interface IContentProcessingJobRepository
     Task<IReadOnlyList<ContentProcessingJob>> GetRecentAsync(int count = 20, ContentProcessingJobFilter? filter = null, CancellationToken ct = default);
 
     /// <summary>
-    /// Deletes all jobs except the most recent <paramref name="keepCount"/> records.
+    /// Deletes older scheduled, completed content-processing jobs, keeping the most recent
+    /// <paramref name="keepCount"/> eligible records. Other jobs are retained.
     /// </summary>
     Task PurgeOldJobsAsync(int keepCount, CancellationToken ct = default);
 }

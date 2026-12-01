@@ -82,8 +82,9 @@ A feature belongs to one product and also applies to that product's children. An
 
 - A feature is one capability in the vendor's words, as short as the name allows ("Agent mode", not "Refreshed agent mode experience").
 - Features that describe the same capability are one feature with aliases: "Agent mode" and "agent-mode".
+- Public feature cards require a linked non-roundup timeline event as well as content. Undated mentions and manually set release dates do not substitute for an event. Hidden features remain in the admin catalog.
 - A feature name that the AI returns where a product is expected still links to the product of the feature: an article about "GitHub-hosted runners" links to GitHub Actions.
-- Billing concepts (premium requests, AI credits, token-based billing) are features: they are no capability, but many articles are about them.
+- Billing concepts are features: they are no capability, but many articles are about them. For GitHub Copilot, **Token-based billing** also matches **AI credits**, **AI credit** and **GitHub AI credits**: the payment unit does not need a separate feature card. Premium requests remain a separate billing concept.
 
 ### What is neither
 
@@ -218,6 +219,19 @@ Both Microsoft 365 Work IQ and Microsoft 365 Copilot Work IQ alias Work IQ. Genu
 The unreleased base seed no longer creates resource bridge, Work IQ or Windows Autopatch as features. The correction migration also handles databases that already contain those old seeds, without overwriting existing parents or feature descriptions. It removes only the reviewed exclusions and the three obsolete feature rows, carries their aliases to the promoted products, refuses to discard manual curation, and rebuilds derived links. Validation uses isolated databases; the reviewed local database is not modified.
 
 The resolver still follows the actual family tree. For example, Microsoft 365 / Work IQ and Microsoft Windows / Windows Autopatch resolve to child products. An extraction putting Work IQ under the sibling Microsoft 365 Copilot, or Windows Autopatch under Intune, may remain in feature review; seeds do not invent false parentage or rewrite extracted text.
+
+### Copilot feature corrections
+
+The reviewed corrections retain aliases, descriptions, explicit dates, curated content and timeline links when merging duplicates:
+
+- **Shared memory** aliases **Copilot Memory**, not **Session continuity**. Memory stores reusable facts; continuity resumes the same session in another client.
+- **AI Scan** and GitHub's **Agentic Autofix** belong to **GitHub Code Security**. The separately owned Azure DevOps Autofix entry stays separate.
+- **GitHub security extension** aliases the **Copilot app Security canvas**.
+- **Local automations** belongs to **Visual Studio Code**.
+- **Plugin management** aliases **Plugins**, shared across Copilot clients rather than owned only by the CLI.
+- The CLI's **Settings dashboard** is named **Settings dialog**, retaining the old name as an alias.
+
+The milestone backfill adds dated events only when their original official announcement articles exist. These are curated (`extracted_from = 'catalog'`), survive AI re-extraction, and do not set feature release-date overrides. It leaves unsupported dates unknown and does not rewrite extracted source names. Misclassified names outside the corrected owner's product family can remain in review rather than inventing false product relationships.
 
 ## Checklist for a New Name
 

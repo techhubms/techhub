@@ -171,25 +171,26 @@ public class GitHubCopilotFeaturesMigrationTests : IClassFixture<DatabaseFixture
     }
 
     [Fact]
-    public async Task TokenBasedBillingAiCreditsAndPremiumRequests_AreFeaturesOfGitHubCopilot()
+    public async Task TokenBasedBilling_AliasesAiCreditsAndKeepsPremiumRequestsSeparate()
     {
         const string Combined = "Token-based billing: from premium request units to AI credits and tokens";
         await SeedFeatureAsync(Combined, "Billing changes.", Epoch(2026, 6, 1), "Billing video");
 
         await RunMigrationAsync();
+        await _fixture.Connection.ExecuteAsync(await ReadMigrationAsync("066_merge_copilot_ai_credits.sql"));
 
         var features = await CopilotFeaturesAsync();
-        features.Select(f => f.Name).Should().Contain(["Token-based billing", "AI credits", "Premium requests"]);
-        features.Single(f => f.Name == "Token-based billing").Aliases.Select(a => a.Alias).Should().Contain(Combined).And.NotContain("AI credits");
-        features.Single(f => f.Name == "AI credits").Aliases.Select(a => a.Alias).Should().NotContain(Combined);
+        features.Select(f => f.Name).Should().Contain(["Token-based billing", "Premium requests"]).And.NotContain("AI credits");
+        features.Single(f => f.Name == "Token-based billing").Aliases.Select(a => a.Alias).Should().Contain([Combined, "AI credits"]);
 
-        var billing = (await TimelineAsync()).Single(e => e.Feature == "Token-based billing");
+        var billing = (await TimelineAsync()).Single(e => e.Sources.Any(s => s.Title == "Billing video"));
+        billing.Feature.Should().Be("Token-based billing");
         billing.Kind.Should().Be("pricing-change");
         billing.Date.Should().Be(new DateOnly(2026, 6, 1));
     }
 
     [Fact]
-    public async Task AnEventOfTheAiThatNamesAiCredits_LinksToTheFeature()
+    public async Task AnEventOfTheAiThatNamesAiCredits_LinksToTokenBasedBilling()
     {
         var slug = $"ghc-ai-credits-{Guid.NewGuid():N}";
         await _fixture.Connection.ExecuteAsync(
@@ -212,7 +213,7 @@ public class GitHubCopilotFeaturesMigrationTests : IClassFixture<DatabaseFixture
             "SELECT feature_id FROM content_timeline_events WHERE collection_name = 'news' AND item_slug = @Slug", new { Slug = slug });
 
         featureId.Should().NotBeNull();
-        (await _fixture.Connection.ExecuteScalarAsync<string>("SELECT name FROM product_features WHERE id = @Id", new { Id = featureId })).Should().Be("AI credits");
+        (await _fixture.Connection.ExecuteScalarAsync<string>("SELECT name FROM product_features WHERE id = @Id", new { Id = featureId })).Should().Be("Token-based billing");
     }
 
     [Fact]
@@ -227,10 +228,10 @@ public class GitHubCopilotFeaturesMigrationTests : IClassFixture<DatabaseFixture
         (await _fixture.Connection.ExecuteScalarAsync<int>("SELECT COUNT(*)::int FROM content_timeline_events WHERE extracted_from = 'catalog'")).Should().Be(first);
     }
 
-    private static async Task<string> ReadMigrationAsync()
+    private static async Task<string> ReadMigrationAsync(string migration = "050_product_catalog.sql")
     {
         var assembly = typeof(ProductRepository).Assembly;
-        var name = assembly.GetManifestResourceNames().Single(n => n.EndsWith("050_product_catalog.sql", StringComparison.Ordinal));
+        var name = assembly.GetManifestResourceNames().Single(n => n.EndsWith(migration, StringComparison.Ordinal));
         await using var stream = assembly.GetManifestResourceStream(name)!;
         using var reader = new StreamReader(stream);
         return await reader.ReadToEndAsync();

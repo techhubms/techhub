@@ -238,7 +238,7 @@
                                    value="@GetFeatureReleaseDate(feature)" @onchange="e => SetFeatureReleaseDate(feature, e.Value?.ToString())" />
                             <button class="btn-secondary" disabled="@_busy" @onclick="() => SaveFeatureDetailsAsync(feature)">Save details</button>
                         </div>
-                        <p class="admin-result-summary">Leave the release date empty to use the first launch, preview, GA or release date of its dates.</p>
+                        <p class="admin-result-summary">Leave this empty to use the earliest GA date, then launch/release, then preview, and finally the earliest dated event.</p>
 
                         <h3 class="admin-section-title">Content (@feature.Content.Count)</h3>
                         <p class="admin-result-summary">AI-detected articles are linked from their extracted feature mentions or dates. They cannot be removed here; curated links can be managed below.</p>

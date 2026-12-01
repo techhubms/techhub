@@ -319,9 +319,17 @@ WHERE status = 'running'";
         {
             await _connection.ExecuteAsync(new CommandDefinition(
                 @"DELETE FROM content_processing_jobs
-                  WHERE id NOT IN (
-                      SELECT id FROM content_processing_jobs
-                      ORDER BY started_at DESC LIMIT @KeepCount
+                  WHERE status = 'completed'
+                    AND trigger_type = 'scheduled'
+                    AND job_type = 'content-processing'
+                    AND id NOT IN (
+                      SELECT id
+                      FROM content_processing_jobs
+                      WHERE status = 'completed'
+                        AND trigger_type = 'scheduled'
+                        AND job_type = 'content-processing'
+                      ORDER BY started_at DESC, id DESC
+                      LIMIT @KeepCount
                   )",
                 new { KeepCount = keepCount },
                 cancellationToken: ct));
