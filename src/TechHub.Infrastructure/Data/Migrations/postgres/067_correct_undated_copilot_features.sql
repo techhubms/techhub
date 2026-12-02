@@ -97,6 +97,7 @@ BEGIN
     pairs AS MATERIALIZED (
         SELECT DISTINCT product_name, feature_name FROM content_item_products
         WHERE lower(feature_name) IN (SELECT name FROM names)
+           OR lower(product_name) IN (SELECT name FROM names)
     ),
     resolved AS (
         SELECT pair.product_name, pair.feature_name, r.out_product_id

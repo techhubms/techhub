@@ -49,3 +49,48 @@ BEGIN
     );
 END;
 $$;
+
+-- Product/article views use content_item_products; append the curated event links without
+-- changing metadata links or their classifier order.
+WITH affected_articles AS (
+    SELECT ci.collection_name, ci.slug
+    FROM content_items ci
+    WHERE rtrim(ci.external_url, '/') IN (
+        'https://github.blog/changelog/2026-06-02-cloud-and-local-sandboxes-for-github-copilot-now-in-public-preview',
+        'https://github.blog/changelog/2026-06-02-expanded-technical-preview-availability-for-the-github-copilot-app',
+        'https://github.blog/changelog/2026-06-11-copilot-cli-configure-everything-from-one-place-with-settings',
+        'https://github.blog/changelog/2026-07-10-agentic-autofix-for-code-scanning-alerts-in-public-preview',
+        'https://github.blog/changelog/2026-07-22-new-copilot-usage-metrics-impact-dashboard',
+        'https://github.blog/changelog/2026-09-25-updates-to-github-copilot-for-slack-and-microsoft-teams',
+        'https://github.blog/changelog/2026-10-28-github-copilot-in-vs-code-universe-releases'
+    )
+),
+existing_positions AS (
+    SELECT collection_name, item_slug, MAX(position) AS last_position
+    FROM content_item_products
+    GROUP BY collection_name, item_slug
+),
+event_links AS (
+    SELECT DISTINCT e.collection_name, e.item_slug, e.product, COALESCE(e.feature, '') AS feature, e.product_id
+    FROM content_timeline_events e
+    JOIN affected_articles a ON a.collection_name = e.collection_name AND a.slug = e.item_slug
+    WHERE e.extracted_from = 'catalog'
+      AND NOT EXISTS (
+          SELECT 1 FROM content_item_products l
+          WHERE l.collection_name = e.collection_name AND l.item_slug = e.item_slug
+            AND l.product_name = e.product AND l.feature_name = COALESCE(e.feature, '')
+      )
+),
+positioned_links AS (
+    SELECT e.collection_name, e.item_slug, e.product, e.feature, e.product_id,
+           COALESCE(p.last_position, -1) + ROW_NUMBER() OVER (
+               PARTITION BY e.collection_name, e.item_slug ORDER BY e.product, e.feature
+           )::int AS position
+    FROM event_links e
+    LEFT JOIN existing_positions p ON p.collection_name = e.collection_name AND p.item_slug = e.item_slug
+)
+INSERT INTO content_item_products
+    (collection_name, item_slug, product_name, feature_name, position, product_id)
+SELECT collection_name, item_slug, product, feature, position, product_id
+FROM positioned_links
+ON CONFLICT (collection_name, item_slug, product_name, feature_name) DO NOTHING;

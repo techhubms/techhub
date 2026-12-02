@@ -231,7 +231,7 @@ The reviewed corrections retain aliases, descriptions, explicit dates, curated c
 - **Plugin management** aliases **Plugins**, shared across Copilot clients rather than owned only by the CLI.
 - The CLI's **Settings dashboard** is named **Settings dialog**, retaining the old name as an alias.
 
-The milestone backfill adds dated events only when their original official announcement articles exist. These are curated (`extracted_from = 'catalog'`), survive AI re-extraction, and do not set feature release-date overrides. It leaves unsupported dates unknown and does not rewrite extracted source names. Misclassified names outside the corrected owner's product family can remain in review rather than inventing false product relationships.
+The milestone backfill adds dated events only when their original official announcement articles exist. These are curated (`extracted_from = 'catalog'`), survive AI re-extraction, and keep their explicit feature links during later catalog relinks. Their articles also get event-derived product links, so they appear in the product's Articles list and counts without changing existing metadata links or order. The events do not set feature release-date overrides. The backfill leaves unsupported dates unknown and does not rewrite extracted source names. Misclassified names outside the corrected owner's product family can remain in review rather than inventing false product relationships.
 
 ## Checklist for a New Name
 

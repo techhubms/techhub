@@ -54,7 +54,7 @@ public sealed class GhcFeatureRepository : IGhcFeatureRepository
                         ORDER BY e.event_date DESC, e.id LIMIT 1) AS event_description,
                        COALESCE(f.release_date,
                                 (SELECT EXTRACT(EPOCH FROM e.event_date)::bigint FROM content_timeline_events e
-                                 WHERE e.feature_id = f.id
+                                 WHERE e.feature_id = f.id AND e.collection_name <> 'roundups'
                                  ORDER BY CASE e.kind
                                               WHEN 'ga' THEN 0
                                               WHEN 'launch' THEN 1

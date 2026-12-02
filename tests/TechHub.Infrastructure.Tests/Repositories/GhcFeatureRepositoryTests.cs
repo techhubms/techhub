@@ -224,6 +224,26 @@ public class GhcFeatureRepositoryTests : IClassFixture<DatabaseFixture<GhcFeatur
     }
 
     [Fact]
+    public async Task GetFeaturesWithContentAsync_RoundupGaDoesNotOverridePreviewDate()
+    {
+        var product = await CreateProductAsync();
+        await CreateFeatureAsync(product.Id, "Agent mode");
+        await AddTimelineEventAsync(product.Name, "Agent mode", "preview", new DateOnly(2024, 1, 1));
+        var roundup = await SeedItemAsync("roundups", "Weekly roundup", "https://example.com/roundup-ga");
+        await _timeline.ReplaceEventsAsync(
+            "roundups",
+            roundup,
+            [Event(product.Name, "Agent mode", "ga", new DateOnly(2023, 1, 1))],
+            "source",
+            3,
+            Ct);
+
+        var result = await _repository.GetFeaturesWithContentAsync(product.Name, Ct);
+
+        result.Should().ContainSingle().Which.ReleaseDate.Should().Be(new DateOnly(2024, 1, 1));
+    }
+
+    [Fact]
     public async Task GetFeaturesWithContentAsync_FeatureWithoutGaDate_PrefersEarliestLaunchOrReleaseOverPreview()
     {
         var product = await CreateProductAsync();

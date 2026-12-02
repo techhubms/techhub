@@ -192,6 +192,8 @@ public class GitHubCopilotFeaturesMigrationTests : IClassFixture<DatabaseFixture
     [Fact]
     public async Task AnEventOfTheAiThatNamesAiCredits_LinksToTokenBasedBilling()
     {
+        await _fixture.Connection.ExecuteAsync(await ReadMigrationAsync("066_merge_copilot_ai_credits.sql"));
+
         var slug = $"ghc-ai-credits-{Guid.NewGuid():N}";
         await _fixture.Connection.ExecuteAsync(
             """
@@ -214,6 +216,161 @@ public class GitHubCopilotFeaturesMigrationTests : IClassFixture<DatabaseFixture
 
         featureId.Should().NotBeNull();
         (await _fixture.Connection.ExecuteScalarAsync<string>("SELECT name FROM product_features WHERE id = @Id", new { Id = featureId })).Should().Be("Token-based billing");
+    }
+
+    [Fact]
+    public async Task MilestoneBackfill_AddsEventProductLinkAfterExistingMetadataLinks()
+    {
+        const string AnnouncementUrl = "https://github.blog/changelog/2026-06-02-cloud-and-local-sandboxes-for-github-copilot-now-in-public-preview";
+        var slug = $"ghc-cloud-sandboxes-{Guid.NewGuid():N}";
+        var githubId = await _fixture.Connection.ExecuteScalarAsync<long>(
+            "SELECT id FROM products WHERE name = 'GitHub'");
+        var copilotId = await CopilotIdAsync();
+        await _fixture.Connection.ExecuteAsync(
+            """
+            INSERT INTO content_items
+                (slug, collection_name, title, content, excerpt, date_epoch, primary_section_name,
+                 external_url, author, feed_name, tags_csv, sections_bitmask, content_hash)
+            VALUES (@Slug, 'news', 'Cloud sandboxes enter public preview', '', '', 1780358400, 'github-copilot',
+                    @Url, 'Author', 'Feed', '', @Bitmask, @Hash);
+            INSERT INTO content_item_products
+                (collection_name, item_slug, product_name, feature_name, position, product_id)
+            VALUES ('news', @Slug, 'GitHub', '', 0, @GitHubId)
+            """,
+            new
+            {
+                Slug = slug,
+                Url = AnnouncementUrl,
+                Bitmask = _gitHubCopilotBit,
+                Hash = Guid.NewGuid().ToString(),
+                GitHubId = githubId
+            });
+
+        var migration = await ReadMigrationAsync("068_backfill_copilot_feature_milestones.sql");
+        await _fixture.Connection.ExecuteAsync(migration);
+        await _fixture.Connection.ExecuteAsync(migration);
+
+        var links = await _fixture.Connection.QueryAsync<(string ProductName, string FeatureName, int Position, long? ProductId)>(
+            """
+            SELECT product_name AS ProductName, feature_name AS FeatureName, position AS Position, product_id AS ProductId
+            FROM content_item_products
+            WHERE collection_name = 'news' AND item_slug = @Slug
+            ORDER BY position
+            """,
+            new { Slug = slug });
+
+        links.Should().Equal(
+            ("GitHub", "", 0, (long?)githubId),
+            ("GitHub Copilot", "Cloud sandboxes", 1, (long?)copilotId));
+    }
+
+    [Fact]
+    public async Task FeatureNameMovedToAnotherProduct_RelinksArticleThatUsesFeatureAsProductName()
+    {
+        var sourceProductId = await CopilotIdAsync();
+        var targetProductId = await _fixture.Connection.ExecuteScalarAsync<long>(
+            "SELECT id FROM products WHERE name = 'GitHub Copilot app'");
+        var sourceFeatureId = await _fixture.Connection.ExecuteScalarAsync<long>(
+            """
+            INSERT INTO product_features (product_id, name)
+            VALUES (@ProductId, 'GitHub security extension')
+            ON CONFLICT (product_id, lower(name)) DO UPDATE SET name = EXCLUDED.name
+            RETURNING id
+            """,
+            new { ProductId = sourceProductId });
+        var slug = $"ghc-security-extension-{Guid.NewGuid():N}";
+        await _fixture.Connection.ExecuteAsync(
+            """
+            INSERT INTO content_items
+                (slug, collection_name, title, content, excerpt, date_epoch, primary_section_name,
+                 external_url, author, feed_name, tags_csv, sections_bitmask, content_hash)
+            VALUES (@Slug, 'news', 'GitHub security extension', '', '', 1780358400, 'github-copilot',
+                    @Url, 'Author', 'Feed', '', @Bitmask, @Hash);
+            INSERT INTO content_item_products
+                (collection_name, item_slug, product_name, feature_name, position, product_id)
+            VALUES ('news', @Slug, 'GitHub security extension', '', 0, @ProductId)
+            """,
+            new
+            {
+                Slug = slug,
+                Url = $"https://example.com/{slug}",
+                Bitmask = _gitHubCopilotBit,
+                Hash = Guid.NewGuid().ToString(),
+                ProductId = sourceProductId
+            });
+
+        await _fixture.Connection.ExecuteAsync(await ReadMigrationAsync("067_correct_undated_copilot_features.sql"));
+
+        (await _fixture.Connection.ExecuteScalarAsync<long>(
+            "SELECT product_id FROM content_item_products WHERE collection_name = 'news' AND item_slug = @Slug",
+            new { Slug = slug })).Should().Be(targetProductId);
+        (await _fixture.Connection.ExecuteScalarAsync<string>(
+            "SELECT product_name FROM content_item_products WHERE collection_name = 'news' AND item_slug = @Slug",
+            new { Slug = slug })).Should().Be("GitHub security extension");
+        (await _fixture.Connection.ExecuteScalarAsync<string>(
+            "SELECT feature_name FROM content_item_products WHERE collection_name = 'news' AND item_slug = @Slug",
+            new { Slug = slug })).Should().BeEmpty();
+        (await _fixture.Connection.ExecuteScalarAsync<bool>(
+            "SELECT EXISTS (SELECT 1 FROM product_features WHERE id = @Id)", new { Id = sourceFeatureId })).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task CorrectedCatalogEvent_KeepsItsExplicitFeatureLinkAfterRelinking()
+    {
+        var sourceProductId = await CopilotIdAsync();
+        var targetProductId = await _fixture.Connection.ExecuteScalarAsync<long>(
+            "SELECT id FROM products WHERE name = 'GitHub Copilot app'");
+        var sourceFeatureId = await _fixture.Connection.ExecuteScalarAsync<long>(
+            """
+            INSERT INTO product_features (product_id, name)
+            VALUES (@ProductId, 'GitHub security extension')
+            ON CONFLICT (product_id, lower(name)) DO UPDATE SET name = EXCLUDED.name
+            RETURNING id
+            """,
+            new { ProductId = sourceProductId });
+        var targetFeatureId = await _fixture.Connection.ExecuteScalarAsync<long>(
+            """
+            SELECT f.id FROM product_features f
+            JOIN products p ON p.id = f.product_id
+            WHERE p.id = @ProductId AND f.name = 'Copilot app Security canvas'
+            """,
+            new { ProductId = targetProductId });
+        var slug = $"ghc-security-extension-event-{Guid.NewGuid():N}";
+        await _fixture.Connection.ExecuteAsync(
+            """
+            INSERT INTO content_items
+                (slug, collection_name, title, content, excerpt, date_epoch, primary_section_name,
+                 external_url, author, feed_name, tags_csv, sections_bitmask, content_hash)
+            VALUES (@Slug, 'news', 'GitHub security extension', '', '', 1780358400, 'github-copilot',
+                    @Url, 'Author', 'Feed', '', @Bitmask, @Hash);
+            INSERT INTO content_timeline_events
+                (collection_name, item_slug, kind, product, feature, description, event_date, date_precision,
+                 date_source, extracted_from, product_id, feature_id)
+            VALUES ('news', @Slug, 'release', 'GitHub Copilot', 'GitHub security extension', 'Curated feature event',
+                    DATE '2026-07-01', 'day', 'explicit', 'catalog', @ProductId, @FeatureId)
+            """,
+            new
+            {
+                Slug = slug,
+                Url = $"https://example.com/{slug}",
+                Bitmask = _gitHubCopilotBit,
+                Hash = Guid.NewGuid().ToString(),
+                ProductId = sourceProductId,
+                FeatureId = sourceFeatureId
+            });
+
+        await _fixture.Connection.ExecuteAsync(await ReadMigrationAsync("067_correct_undated_copilot_features.sql"));
+        await _fixture.Connection.ExecuteAsync(await ReadMigrationAsync("069_preserve_curated_timeline_links.sql"));
+        await _fixture.Connection.ExecuteAsync("SELECT relink_timeline_events()");
+
+        var linkedEvent = await _fixture.Connection.QuerySingleAsync<(long ProductId, long FeatureId)>(
+            """
+            SELECT product_id AS ProductId, feature_id AS FeatureId
+            FROM content_timeline_events
+            WHERE collection_name = 'news' AND item_slug = @Slug
+            """,
+            new { Slug = slug });
+        linkedEvent.Should().Be((targetProductId, targetFeatureId));
     }
 
     [Fact]
