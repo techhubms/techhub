@@ -374,6 +374,66 @@ public class GitHubCopilotFeaturesMigrationTests : IClassFixture<DatabaseFixture
     }
 
     [Fact]
+    public async Task CuratedEventWithDeletedSourceProduct_RestoresProductFromItsFeature()
+    {
+        const string TargetProductName = "GitHub Copilot app";
+        const string TargetFeatureName = "Copilot app Security canvas";
+        var targetProductId = await _fixture.Connection.ExecuteScalarAsync<long>(
+            "SELECT id FROM products WHERE name = @Name",
+            new { Name = TargetProductName });
+        var targetFeatureId = await _fixture.Connection.ExecuteScalarAsync<long>(
+            "SELECT id FROM product_features WHERE product_id = @ProductId AND name = @Name",
+            new { ProductId = targetProductId, Name = TargetFeatureName });
+        var sourceProductName = $"Curated event source {Guid.NewGuid():N}";
+        var sourceProductId = await _fixture.Connection.ExecuteScalarAsync<long>(
+            "INSERT INTO products (name) VALUES (@Name) RETURNING id",
+            new { Name = sourceProductName });
+        var slug = $"ghc-curated-source-product-{Guid.NewGuid():N}";
+
+        await _fixture.Connection.ExecuteAsync(
+            """
+            INSERT INTO content_items
+                (slug, collection_name, title, content, excerpt, date_epoch, primary_section_name,
+                 external_url, author, feed_name, tags_csv, sections_bitmask, content_hash)
+            VALUES (@Slug, 'news', 'Curated feature event', '', '', 1780358400, 'github-copilot',
+                    @Url, 'Author', 'Feed', '', @Bitmask, @Hash);
+            INSERT INTO content_timeline_events
+                (collection_name, item_slug, kind, product, feature, description, event_date, date_precision,
+                 date_source, extracted_from, product_id, feature_id)
+            VALUES ('news', @Slug, 'release', @Product, @Feature, 'Curated feature event',
+                    DATE '2026-07-01', 'day', 'explicit', 'catalog', @ProductId, @FeatureId)
+            """,
+            new
+            {
+                Slug = slug,
+                Url = $"https://example.com/{slug}",
+                Bitmask = _gitHubCopilotBit,
+                Hash = Guid.NewGuid().ToString(),
+                Product = sourceProductName,
+                Feature = TargetFeatureName,
+                ProductId = sourceProductId,
+                FeatureId = targetFeatureId
+            });
+
+        await _fixture.Connection.ExecuteAsync("DELETE FROM products WHERE id = @Id", new { Id = sourceProductId });
+        (await _fixture.Connection.ExecuteScalarAsync<long?>(
+            "SELECT product_id FROM content_timeline_events WHERE collection_name = 'news' AND item_slug = @Slug",
+            new { Slug = slug })).Should().BeNull();
+
+        await _fixture.Connection.ExecuteAsync(await ReadMigrationAsync("069_preserve_curated_timeline_links.sql"));
+        await _fixture.Connection.ExecuteAsync("SELECT relink_timeline_events()");
+
+        var linkedEvent = await _fixture.Connection.QuerySingleAsync<(long? ProductId, long? FeatureId)>(
+            """
+            SELECT product_id AS ProductId, feature_id AS FeatureId
+            FROM content_timeline_events
+            WHERE collection_name = 'news' AND item_slug = @Slug
+            """,
+            new { Slug = slug });
+        linkedEvent.Should().Be((targetProductId, targetFeatureId));
+    }
+
+    [Fact]
     public async Task RunningTheMigrationAgain_DoesNotAddTheEventsTwice()
     {
         await SeedFeatureAsync("Fine Tuned Models", "Models trained on your code.", Epoch(2024, 10, 1), "Fine tuned video");
