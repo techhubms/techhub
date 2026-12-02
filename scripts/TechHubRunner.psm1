@@ -160,6 +160,76 @@ function Start-McpInspector {
     }
 }
 
+function Start-AppHostWatch {
+    param(
+        [Parameter(Mandatory)][string]$WorkingDirectory,
+        [Parameter(Mandatory)][string]$Project,
+        [Parameter(Mandatory)][string]$LaunchProfile,
+        [Parameter(Mandatory)][string]$Configuration,
+        [Parameter(Mandatory)][string]$LogPath
+    )
+
+    Start-Job -Name TechHub-AppHost -ScriptBlock {
+        param($dir, $project, $launchProfile, $config, $logPath)
+        $ErrorActionPreference = 'Stop'
+        Set-StrictMode -Version Latest
+        & {
+            try {
+                Set-Location $dir
+                # Keep watch attached to AppHost instead of a CLI waiting for a second process.
+                $env:ASPIRE_SUPPRESS_CLI_RUN_HOOK = 'true'
+                $started = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::Now, 'Europe/Brussels')
+                Write-Output "[$($started.ToString('o'))] Starting AppHost directly under dotnet watch (CLI run hook disabled)."
+                Write-Output "Project: $project; profile: $launchProfile; configuration: $config"
+                Write-Output "Watcher job PID: $PID; working directory: $dir"
+                & dotnet watch --project $project --no-restore --launch-profile $launchProfile --configuration $config
+                $exitCode = $LASTEXITCODE
+                Write-Output "AppHost watcher exited with code $exitCode."
+                if ($exitCode -ne 0) {
+                    throw "AppHost watcher exited with code $exitCode."
+                }
+            }
+            catch {
+                Write-Output "AppHost watcher failed: $($_.Exception)"
+                Write-Output $_.ScriptStackTrace
+                throw
+            }
+        } *> $logPath
+    } -ArgumentList $WorkingDirectory, $Project, $LaunchProfile, $Configuration, $LogPath
+}
+
+function Write-StartupDiagnostics {
+    param(
+        [Parameter(Mandatory)][string]$LogDirectory,
+        [Parameter()][object[]]$StartupJobs = @()
+    )
+
+    & {
+        $now = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::Now, 'Europe/Brussels')
+        Write-Output "Startup diagnostics ($($now.ToString('o')))"
+        foreach ($job in $StartupJobs) {
+            Write-Output "Job $($job.Id): $($job.State)"
+            if ($job.JobStateInfo.Reason) {
+                Write-Output "Failure: $($job.JobStateInfo.Reason)"
+            }
+            foreach ($child in $job.ChildJobs) {
+                foreach ($jobError in $child.Error) {
+                    Write-Output "Job error: $jobError"
+                }
+            }
+        }
+        foreach ($name in 'console.log', 'api-console.log', 'web-console.log') {
+            $path = Join-Path $LogDirectory $name
+            if (Test-Path $path) {
+                Write-Output "--- $path ---"
+                Get-Content $path
+            }
+        }
+        Write-Output 'Aspire CLI diagnostics (if invoked) are also available in ~/.aspire/logs/.'
+    } | Tee-Object -FilePath (Join-Path $LogDirectory 'startup-diagnostics.log') |
+        ForEach-Object { Write-Host $_ -ForegroundColor Gray }
+}
+
 function Start-PostgresContainer {
     <#
     .SYNOPSIS
@@ -1191,10 +1261,13 @@ function Run {
         
         Write-Step "Starting services in background ($Environment mode$(if ($UseDocker) { ' - Docker' }))"
         
-        # Clear ALL previous log files before starting new servers
+        # Keep the previous attempt available when retrying startup.
         if (Test-Path $logDir) {
-            # Remove all files in the log directory that do not have 'integrationtest' in the name
-            Get-ChildItem -Path $logDir -File | Where-Object { $_.Name -notlike "*integrationtest*" } | Remove-Item -Force -ErrorAction SilentlyContinue
+            $previousLogDir = Join-Path $logDir 'previous-startup'
+            New-Item -Path $previousLogDir -ItemType Directory -Force | Out-Null
+            Get-ChildItem -Path $previousLogDir -File | Remove-Item -Force
+            Get-ChildItem -Path $logDir -File | Where-Object { $_.Name -notlike "*integrationtest*" } |
+                Move-Item -Destination $previousLogDir -Force
         }
         else {        
             New-Item -Path $logDir -ItemType Directory -Force | Out-Null
@@ -1202,6 +1275,7 @@ function Run {
         
         # Log environment configuration for debugging
         Write-Info "Configuring environment: $Environment"
+        $startupJobs = @()
         
         # Docker mode: Use docker compose
         if ($UseDocker) {
@@ -1290,7 +1364,7 @@ function Run {
             # appsettings.Production.json deliberately has an empty connection string (Azure injects it),
             # so point the locally published API at the docker-compose PostgreSQL container.
             $localDbConnectionString = "Host=localhost;Port=5432;Database=techhub;Username=techhub;Password=localdev"
-            Start-Job -ScriptBlock {
+            $startupJobs += Start-Job -ScriptBlock {
                 param($dir, $dll, $env, $logPath, $dbConnectionString)
                 Set-Location $dir
                 $env:ASPNETCORE_ENVIRONMENT = $env
@@ -1299,7 +1373,7 @@ function Run {
                     $env:Database__ConnectionString = $dbConnectionString
                 }
                 & dotnet exec $dll *> $logPath
-            } -ArgumentList $publishApiDir, (Join-Path $publishApiDir "TechHub.Api.dll"), $Environment, $apiConsolePath, $localDbConnectionString | Out-Null
+            } -ArgumentList $publishApiDir, (Join-Path $publishApiDir "TechHub.Api.dll"), $Environment, $apiConsolePath, $localDbConnectionString
             Write-Info "API starting in background..."
 
             # The Web pre-loads SectionCache once at startup and only retries every 5 minutes,
@@ -1315,20 +1389,21 @@ function Run {
                 Start-Sleep -Seconds 1
             }
             if (-not $apiReady) {
+                Write-StartupDiagnostics -LogDirectory $logDir -StartupJobs $startupJobs
                 Write-Error "API did not become healthy within 90 seconds. See $apiConsolePath"
                 return $false
             }
             Write-Info "API is healthy"
             
             # Start Web in background using PowerShell job
-            Start-Job -ScriptBlock {
+            $startupJobs += Start-Job -ScriptBlock {
                 param($dir, $dll, $env, $logPath)
                 Set-Location $dir
                 $env:ASPNETCORE_ENVIRONMENT = $env
                 $env:ASPNETCORE_URLS = "https://localhost:5003"
                 $env:ApiBaseUrl = "https://localhost:5001"
                 & dotnet exec $dll *> $logPath
-            } -ArgumentList $publishWebDir, (Join-Path $publishWebDir "TechHub.Web.dll"), $Environment, $webConsolePath | Out-Null
+            } -ArgumentList $publishWebDir, (Join-Path $publishWebDir "TechHub.Web.dll"), $Environment, $webConsolePath
             Write-Info "Web starting in background..."
         }
         else {
@@ -1341,13 +1416,10 @@ function Run {
             }
             
 
-            # Start dotnet watch in background using PowerShell job
-            Start-Job -ScriptBlock {
-                param($dir, $project, $launchProfile, $config, $logPath)
-                Set-Location $dir
-                & dotnet watch --project $project --no-restore --launch-profile $launchProfile --configuration $config *> $logPath
-            } -ArgumentList $appHostDir, $appHostProjectPath, $Environment, $configuration, $consoleLogPath | Out-Null
-            Write-Info "AppHost starting in background..."
+            $startupJobs += Start-AppHostWatch -WorkingDirectory $appHostDir -Project $appHostProjectPath `
+                -LaunchProfile $Environment -Configuration $configuration -LogPath $consoleLogPath
+            Write-Info "AppHost starting in background (dotnet watch, direct launch)..."
+            Write-Info "Startup output: $consoleLogPath"
         }
         
         # Wait for services to be ready (Aspire orchestration can take 30-60 seconds)
@@ -1355,6 +1427,7 @@ function Run {
         $maxAttempts = 60
         $attempt = 0
         $healthStatus = $null
+        $startupJobExited = $false
         
         while ($attempt -lt $maxAttempts) {
             Start-Sleep -Seconds 1
@@ -1373,6 +1446,10 @@ function Run {
                 Write-Info "Web ready ✓"
                 break
             }
+            if ($startupJobs | Where-Object { $_.State -in @('Failed', 'Completed', 'Stopped') }) {
+                $startupJobExited = $true
+                break
+            }
         }
             
         if (-not $healthStatus.AllHealthy) {
@@ -1383,7 +1460,12 @@ function Run {
             Write-Host "║                                                              ║" -ForegroundColor Red
             Write-Host "╚══════════════════════════════════════════════════════════════╝" -ForegroundColor Red
             Write-Host ""
-            Write-Host "  Services failed to start within $maxAttempts seconds" -ForegroundColor Yellow
+            if ($startupJobExited) {
+                Write-Host "  A startup job exited before the services became healthy." -ForegroundColor Yellow
+            }
+            else {
+                Write-Host "  Services failed to start within $maxAttempts startup checks" -ForegroundColor Yellow
+            }
             Write-Host ""
             Write-Host "  Status:" -ForegroundColor Cyan
             Write-Host "    API (port 5001): $($healthStatus.ApiStatus)" -ForegroundColor Gray
@@ -1406,8 +1488,10 @@ function Run {
             }
             
             Write-Host ""
+            Write-StartupDiagnostics -LogDirectory $logDir -StartupJobs $startupJobs
+            Write-Host ""
             Write-Host "  Troubleshooting:" -ForegroundColor Cyan
-            Write-Host "    1. Check logs: .tmp/logs/ (console.log or api/web-console.log)" -ForegroundColor Gray
+            Write-Host "    1. Check .tmp/logs/startup-diagnostics.log and console.log (previous attempt: previous-startup/)" -ForegroundColor Gray
             Write-Host "    2. Try manually: curl -k https://localhost:5001/health" -ForegroundColor Gray
             Write-Host "    3. Check if ports are available: lsof -ti :5001 :5003" -ForegroundColor Gray
             Write-Host ""

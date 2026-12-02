@@ -11,7 +11,7 @@ namespace TechHub.Infrastructure.Tests.Repositories;
 
 /// <summary>
 /// Integration tests for <see cref="GhcFeatureRepository"/>: the vscode_update_items table and the features of the catalog
-/// that have content (the features page). The curation of features is tested through <see cref="ProductFeatureRepository"/>
+/// that have content and a timeline event (the features page). The curation of features is tested through <see cref="ProductFeatureRepository"/>
 /// (see ProductFeatureTests). Each test uses unique slugs and product names to avoid cross-test contamination in the shared database.
 /// </summary>
 public class GhcFeatureRepositoryTests : IClassFixture<DatabaseFixture<GhcFeatureRepositoryTests>>
@@ -88,6 +88,7 @@ public class GhcFeatureRepositoryTests : IClassFixture<DatabaseFixture<GhcFeatur
         var video = await SeedItemAsync("videos", "Agent mode video", "https://youtu.be/abc123test1");
         (await _features.AddContentAsync(product.Id, withVideo, "news", article, false, Ct)).Succeeded.Should().BeTrue();
         (await _features.AddContentAsync(product.Id, withVideo, "videos", video, true, Ct)).Succeeded.Should().BeTrue();
+        await _timeline.ReplaceEventsAsync("news", article, [Event(product.Name, "Agent mode", "ga")], "source", 3, Ct);
 
         var result = await _repository.GetFeaturesWithContentAsync(product.Name, Ct);
 
@@ -117,7 +118,7 @@ public class GhcFeatureRepositoryTests : IClassFixture<DatabaseFixture<GhcFeatur
     }
 
     [Fact]
-    public async Task GetFeaturesWithContentAsync_FeatureListedByAnArticleWithoutADate_HasThatArticleAsContent()
+    public async Task GetFeaturesWithContentAsync_TimelineBackedFeature_AlsoIncludesArticlesWithoutDates()
     {
         var product = await CreateProductAsync();
         await CreateFeatureAsync(product.Id, "Plan mode");
@@ -135,10 +136,50 @@ public class GhcFeatureRepositoryTests : IClassFixture<DatabaseFixture<GhcFeatur
             await ProductLinkWriter.ReplaceItemLinksAsync(_fixture.Connection, transaction, "news", slug, Ct);
             transaction.Commit();
         }
+        await AddTimelineEventAsync(product.Name, "Plan mode", "preview", new DateOnly(2026, 3, 10));
 
         var result = await _repository.GetFeaturesWithContentAsync(product.Name, Ct);
 
-        result.Should().ContainSingle().Which.Content.Should().ContainSingle().Which.ItemSlug.Should().Be(slug);
+        result.Should().ContainSingle().Which.Content.Should().Contain(c => c.ItemSlug == slug);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetFeaturesWithContentAsync_FeatureWithoutTimelineEvent_IsHiddenEvenWithContentAndAnExplicitDate(bool hasReleaseDate)
+    {
+        // Arrange
+        var product = await CreateProductAsync();
+        var feature = await CreateFeatureAsync(product.Id, "Agent mode",
+            releaseDate: hasReleaseDate ? new DateOnly(2026, 3, 10) : null);
+        var slug = await SeedItemAsync("news", "Agent mode guide", "https://example.com/undated-guide");
+        (await _features.AddContentAsync(product.Id, feature, "news", slug, false, Ct)).Succeeded.Should().BeTrue();
+
+        // Act
+        var result = await _repository.GetFeaturesWithContentAsync(product.Name, Ct);
+
+        // Assert
+        result.Should().BeEmpty("a feature card requires a timeline event, not just content or an explicit date");
+        (await _fixture.Connection.ExecuteScalarAsync<bool>(
+            "SELECT EXISTS (SELECT 1 FROM product_features WHERE id = @Id)", new { Id = feature })).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GetFeaturesWithContentAsync_FeatureWithOnlyARoundupEvent_IsHiddenEvenWithOtherContent()
+    {
+        // Arrange
+        var product = await CreateProductAsync();
+        var feature = await CreateFeatureAsync(product.Id, "Agent mode");
+        var article = await SeedItemAsync("news", "Agent mode guide", "https://example.com/guide");
+        var roundup = await SeedItemAsync("roundups", "Weekly roundup", "https://example.com/roundup-only-event");
+        (await _features.AddContentAsync(product.Id, feature, "news", article, false, Ct)).Succeeded.Should().BeTrue();
+        await _timeline.ReplaceEventsAsync("roundups", roundup, [Event(product.Name, "Agent mode", "ga")], "source", 3, Ct);
+
+        // Act
+        var result = await _repository.GetFeaturesWithContentAsync(product.Name, Ct);
+
+        // Assert
+        result.Should().BeEmpty("roundups are not source evidence for feature cards");
     }
 
     [Fact]
@@ -160,23 +201,87 @@ public class GhcFeatureRepositoryTests : IClassFixture<DatabaseFixture<GhcFeatur
             await ProductLinkWriter.ReplaceItemLinksAsync(_fixture.Connection, transaction, "news", slug, Ct);
             transaction.Commit();
         }
+        await AddTimelineEventAsync(product.Name, "Smart Chat", "preview", new DateOnly(2026, 3, 10));
 
         var result = await _repository.GetFeaturesWithContentAsync(product.Name, Ct);
 
-        result.Should().ContainSingle().Which.Content.Should().ContainSingle().Which.ItemSlug.Should().Be(slug);
+        result.Should().ContainSingle().Which.Content.Should().Contain(c => c.ItemSlug == slug);
     }
 
     [Fact]
-    public async Task GetFeaturesWithContentAsync_FeatureWithoutReleaseDate_UsesTheDateOfItsNewestEvent()
+    public async Task GetFeaturesWithContentAsync_FeatureWithoutReleaseDate_PrefersTheEarliestGaEvent()
     {
         var product = await CreateProductAsync();
         await CreateFeatureAsync(product.Id, "Agent mode");
-        var slug = await SeedItemAsync("news", "Agent mode is GA", "https://example.com/ga");
-        await _timeline.ReplaceEventsAsync("news", slug, [Event(product.Name, "Agent mode", "ga")], "source", 3, Ct);
+        await AddTimelineEventAsync(product.Name, "Agent mode", "preview", new DateOnly(2024, 1, 1));
+        await AddTimelineEventAsync(product.Name, "Agent mode", "ga", new DateOnly(2026, 3, 10));
+        await AddTimelineEventAsync(product.Name, "Agent mode", "ga", new DateOnly(2025, 1, 1));
+        await AddTimelineEventAsync(product.Name, "Agent mode", "pricing-change", new DateOnly(2026, 11, 20));
 
         var result = await _repository.GetFeaturesWithContentAsync(product.Name, Ct);
 
-        result.Should().ContainSingle().Which.ReleaseDate.Should().Be(new DateOnly(2026, 3, 10));
+        result.Should().ContainSingle().Which.ReleaseDate.Should().Be(new DateOnly(2025, 1, 1));
+    }
+
+    [Fact]
+    public async Task GetFeaturesWithContentAsync_RoundupGaDoesNotOverridePreviewDate()
+    {
+        var product = await CreateProductAsync();
+        await CreateFeatureAsync(product.Id, "Agent mode");
+        await AddTimelineEventAsync(product.Name, "Agent mode", "preview", new DateOnly(2024, 1, 1));
+        var roundup = await SeedItemAsync("roundups", "Weekly roundup", "https://example.com/roundup-ga");
+        await _timeline.ReplaceEventsAsync(
+            "roundups",
+            roundup,
+            [Event(product.Name, "Agent mode", "ga", new DateOnly(2023, 1, 1))],
+            "source",
+            3,
+            Ct);
+
+        var result = await _repository.GetFeaturesWithContentAsync(product.Name, Ct);
+
+        result.Should().ContainSingle().Which.ReleaseDate.Should().Be(new DateOnly(2024, 1, 1));
+    }
+
+    [Fact]
+    public async Task GetFeaturesWithContentAsync_FeatureWithoutGaDate_PrefersEarliestLaunchOrReleaseOverPreview()
+    {
+        var product = await CreateProductAsync();
+        await CreateFeatureAsync(product.Id, "Agent mode");
+        await AddTimelineEventAsync(product.Name, "Agent mode", "preview", new DateOnly(2023, 1, 1));
+        await AddTimelineEventAsync(product.Name, "Agent mode", "launch", new DateOnly(2024, 3, 1));
+        await AddTimelineEventAsync(product.Name, "Agent mode", "release", new DateOnly(2024, 2, 1));
+
+        var result = await _repository.GetFeaturesWithContentAsync(product.Name, Ct);
+
+        result.Should().ContainSingle().Which.ReleaseDate.Should().Be(new DateOnly(2024, 2, 1));
+    }
+
+    [Fact]
+    public async Task GetFeaturesWithContentAsync_FeatureWithoutGaLaunchOrReleaseDate_PrefersEarliestPreview()
+    {
+        var product = await CreateProductAsync();
+        await CreateFeatureAsync(product.Id, "Agent mode");
+        await AddTimelineEventAsync(product.Name, "Agent mode", "announced", new DateOnly(2023, 1, 1));
+        await AddTimelineEventAsync(product.Name, "Agent mode", "preview", new DateOnly(2024, 3, 1));
+        await AddTimelineEventAsync(product.Name, "Agent mode", "preview", new DateOnly(2024, 2, 1));
+
+        var result = await _repository.GetFeaturesWithContentAsync(product.Name, Ct);
+
+        result.Should().ContainSingle().Which.ReleaseDate.Should().Be(new DateOnly(2024, 2, 1));
+    }
+
+    [Fact]
+    public async Task GetFeaturesWithContentAsync_FeatureWithoutReleaseMilestones_UsesItsEarliestEvent()
+    {
+        var product = await CreateProductAsync();
+        await CreateFeatureAsync(product.Id, "Agent mode");
+        await AddTimelineEventAsync(product.Name, "Agent mode", "pricing-change", new DateOnly(2024, 3, 1));
+        await AddTimelineEventAsync(product.Name, "Agent mode", "event", new DateOnly(2024, 2, 1));
+
+        var result = await _repository.GetFeaturesWithContentAsync(product.Name, Ct);
+
+        result.Should().ContainSingle().Which.ReleaseDate.Should().Be(new DateOnly(2024, 2, 1));
     }
 
     [Fact]
@@ -206,12 +311,14 @@ public class GhcFeatureRepositoryTests : IClassFixture<DatabaseFixture<GhcFeatur
     }
 
     [Fact]
-    public async Task GetFeaturesWithContentAsync_FeatureWithoutDescriptionOrEvent_UsesTheExcerptOfItsFirstItem()
+    public async Task GetFeaturesWithContentAsync_FeatureWithoutDescriptionOrEventDescription_UsesTheExcerptOfItsFirstItem()
     {
         var product = await CreateProductAsync();
         var feature = await CreateFeatureAsync(product.Id, "Agent mode");
         var slug = await SeedItemAsync("news", "Agent mode article", "https://example.com/agent", excerpt: "Excerpt of the article.");
         (await _features.AddContentAsync(product.Id, feature, "news", slug, false, Ct)).Succeeded.Should().BeTrue();
+        await _timeline.ReplaceEventsAsync("news", slug,
+            [Event(product.Name, "Agent mode", "ga") with { Description = "" }], "source", 3, Ct);
 
         var result = await _repository.GetFeaturesWithContentAsync(product.Name, Ct);
 
@@ -292,6 +399,7 @@ public class GhcFeatureRepositoryTests : IClassFixture<DatabaseFixture<GhcFeatur
             await ProductLinkWriter.ReplaceItemLinksAsync(_fixture.Connection, transaction, "news", slug, Ct);
             transaction.Commit();
         }
+        await _timeline.ReplaceEventsAsync("news", first, [Event(product.Name, "Agent mode", "ga")], "source", 3, Ct);
 
         var result = await _repository.GetFeaturesWithContentAsync(product.Name, Ct);
 
@@ -304,11 +412,12 @@ public class GhcFeatureRepositoryTests : IClassFixture<DatabaseFixture<GhcFeatur
         var parent = await CreateProductAsync();
         var child = await CreateProductAsync(parent.Id);
         var unrelated = await CreateProductAsync();
-        foreach (var (productId, featureName) in new[] { (parent.Id, "Parent feature"), (child.Id, "Child feature"), (unrelated.Id, "Unrelated feature") })
+        foreach (var (product, featureName) in new[] { (parent, "Parent feature"), (child, "Child feature"), (unrelated, "Unrelated feature") })
         {
-            var feature = await CreateFeatureAsync(productId, featureName);
+            var feature = await CreateFeatureAsync(product.Id, featureName);
             var slug = await SeedItemAsync("videos", featureName, $"https://example.com/{Guid.NewGuid():N}");
-            (await _features.AddContentAsync(productId, feature, "videos", slug, false, Ct)).Succeeded.Should().BeTrue();
+            (await _features.AddContentAsync(product.Id, feature, "videos", slug, false, Ct)).Succeeded.Should().BeTrue();
+            await _timeline.ReplaceEventsAsync("videos", slug, [Event(product.Name, featureName, "ga")], "source", 3, Ct);
         }
 
         var result = await _repository.GetFeaturesWithContentAsync(parent.Name, Ct);
@@ -318,7 +427,7 @@ public class GhcFeatureRepositoryTests : IClassFixture<DatabaseFixture<GhcFeatur
     }
 
     [Fact]
-    public async Task GetFeaturesWithContentAsync_OrdersNewestReleaseFirstAndUndatedLast()
+    public async Task GetFeaturesWithContentAsync_OrdersNewestReleaseFirstAndOmitsFeaturesWithoutEvents()
     {
         var product = await CreateProductAsync();
         foreach (var (name, date) in new (string, DateOnly?)[] { ("Old", new DateOnly(2024, 1, 1)), ("Undated", null), ("New", new DateOnly(2025, 6, 1)) })
@@ -326,11 +435,15 @@ public class GhcFeatureRepositoryTests : IClassFixture<DatabaseFixture<GhcFeatur
             var feature = await CreateFeatureAsync(product.Id, name, releaseDate: date);
             var slug = await SeedItemAsync("news", name, $"https://example.com/{Guid.NewGuid():N}");
             (await _features.AddContentAsync(product.Id, feature, "news", slug, false, Ct)).Succeeded.Should().BeTrue();
+            if (date is { } eventDate)
+            {
+                await _timeline.ReplaceEventsAsync("news", slug, [Event(product.Name, name, "ga", eventDate)], "source", 3, Ct);
+            }
         }
 
         var result = await _repository.GetFeaturesWithContentAsync(product.Name, Ct);
 
-        result.Select(f => f.Name).Should().Equal("New", "Old", "Undated");
+        result.Select(f => f.Name).Should().Equal("New", "Old");
     }
 
     [Fact]
@@ -349,6 +462,7 @@ public class GhcFeatureRepositoryTests : IClassFixture<DatabaseFixture<GhcFeatur
         var featureId = await CreateFeatureAsync(product.Id, "Agent mode");
         var first = await SeedItemAsync("news", "Agent mode article", "https://example.com/agent-mode");
         (await _features.AddContentAsync(product.Id, featureId, "news", first, false, Ct)).Succeeded.Should().BeTrue();
+        await _timeline.ReplaceEventsAsync("news", first, [Event(product.Name, "Agent mode", "ga")], "source", 3, Ct);
         var before = await _repository.GetFeaturesWithContentAsync(product.Name, Ct);
         var second = await SeedItemAsync("news", "Another agent mode article", "https://example.com/agent-mode-2");
         (await _features.AddContentAsync(product.Id, featureId, "news", second, false, Ct)).Succeeded.Should().BeTrue();
@@ -372,6 +486,7 @@ public class GhcFeatureRepositoryTests : IClassFixture<DatabaseFixture<GhcFeatur
         var featureId = await CreateFeatureAsync(product.Id, "Agent mode");
         var item = await SeedItemAsync("news", "Agent mode article", "https://example.com/agent-mode");
         (await _features.AddContentAsync(product.Id, featureId, "news", item, false, Ct)).Succeeded.Should().BeTrue();
+        await _timeline.ReplaceEventsAsync("news", item, [Event(product.Name, "Agent mode", "ga")], "source", 3, Ct);
 
         // Act
         var first = await _repository.GetFeaturesWithContentAsync(product.Name, Ct);
@@ -421,13 +536,19 @@ public class GhcFeatureRepositoryTests : IClassFixture<DatabaseFixture<GhcFeatur
         return slug;
     }
 
-    private static TimelineEvent Event(string product, string? feature, string kind) => new()
+    private async Task AddTimelineEventAsync(string product, string feature, string kind, DateOnly date)
+    {
+        var slug = await SeedItemAsync("news", $"{feature} {kind}", $"https://example.com/{kind}");
+        await _timeline.ReplaceEventsAsync("news", slug, [Event(product, feature, kind, date)], "source", 3, Ct);
+    }
+
+    private static TimelineEvent Event(string product, string? feature, string kind, DateOnly? date = null) => new()
     {
         Kind = kind,
         Product = product,
         Feature = feature,
         Description = $"{kind} of {feature ?? product}",
-        Date = DateOnly.Parse("2026-03-10", CultureInfo.InvariantCulture),
+        Date = date ?? DateOnly.Parse("2026-03-10", CultureInfo.InvariantCulture),
         DatePrecision = "day",
         DateSource = "explicit",
         Quote = null

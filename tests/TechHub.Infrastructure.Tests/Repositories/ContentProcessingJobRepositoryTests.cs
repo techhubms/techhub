@@ -281,6 +281,90 @@ public class ContentProcessingJobRepositoryTests
         failedTimelineOnly.Select(j => j.Id).Should().Contain(failedTimeline).And.NotContain([completedTimeline, failedProcessing]);
     }
 
+    [Fact]
+    public async Task PurgeOldJobsAsync_OnlyRemovesOldScheduledCompletedContentProcessingJobs()
+    {
+        // Arrange
+        var jobIds = new List<long>();
+        var oldEligibleJob = await InsertJobAsync(
+            DateTimeOffset.UtcNow.AddDays(-1),
+            ContentProcessingJobStatus.Completed,
+            ContentProcessingJobTrigger.Scheduled,
+            ContentProcessingJobType.ContentProcessing);
+        jobIds.Add(oldEligibleJob);
+
+        var recentEligibleJob = await InsertJobAsync(
+            DateTimeOffset.UtcNow,
+            ContentProcessingJobStatus.Completed,
+            ContentProcessingJobTrigger.Scheduled,
+            ContentProcessingJobType.ContentProcessing);
+        jobIds.Add(recentEligibleJob);
+
+        var manualJob = await InsertJobAsync(
+            DateTimeOffset.UtcNow,
+            ContentProcessingJobStatus.Completed,
+            ContentProcessingJobTrigger.Manual,
+            ContentProcessingJobType.ContentProcessing);
+        jobIds.Add(manualJob);
+
+        var failedJob = await InsertJobAsync(
+            DateTimeOffset.UtcNow,
+            ContentProcessingJobStatus.Failed,
+            ContentProcessingJobTrigger.Scheduled,
+            ContentProcessingJobType.ContentProcessing);
+        jobIds.Add(failedJob);
+
+        var timelineJob = await InsertJobAsync(
+            DateTimeOffset.UtcNow,
+            ContentProcessingJobStatus.Completed,
+            ContentProcessingJobTrigger.Scheduled,
+            ContentProcessingJobType.TimelineBackfill);
+        jobIds.Add(timelineJob);
+
+        var abortedTimelineJob = await InsertJobAsync(
+            DateTimeOffset.UtcNow,
+            ContentProcessingJobStatus.Aborted,
+            ContentProcessingJobTrigger.Manual,
+            ContentProcessingJobType.TimelineBackfill);
+        jobIds.Add(abortedTimelineJob);
+
+        try
+        {
+            // Act
+            await _repository.PurgeOldJobsAsync(1, CancellationToken.None);
+
+            // Assert
+            (await _repository.GetByIdAsync(oldEligibleJob, CancellationToken.None)).Should().BeNull();
+            foreach (var retainedJobId in jobIds.Skip(1))
+            {
+                (await _repository.GetByIdAsync(retainedJobId, CancellationToken.None)).Should().NotBeNull();
+            }
+        }
+        finally
+        {
+            await _fixture.Connection.ExecuteAsync(
+                "DELETE FROM content_processing_jobs WHERE id = ANY(@JobIds)",
+                new { JobIds = jobIds.ToArray() });
+        }
+
+        async Task<long> InsertJobAsync(
+            DateTimeOffset startedAt,
+            string status,
+            string triggerType,
+            string jobType)
+        {
+            const string Sql = """
+                INSERT INTO content_processing_jobs (started_at, completed_at, status, trigger_type, job_type)
+                VALUES (@StartedAt, NOW(), @Status, @TriggerType, @JobType)
+                RETURNING id
+                """;
+
+            return await _fixture.Connection.ExecuteScalarAsync<long>(
+                Sql,
+                new { StartedAt = startedAt, Status = status, TriggerType = triggerType, JobType = jobType });
+        }
+    }
+
     // ── GetByIdAsync ───────────────────────────────────────────────────────
 
     [Fact]

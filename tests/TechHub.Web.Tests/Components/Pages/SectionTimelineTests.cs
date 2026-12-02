@@ -142,6 +142,51 @@ public class SectionTimelineTests : BunitContext
         cut.Find(".timeline-description").TextContent.Should().Be("ga of Agent mode");
     }
 
+    [Fact]
+    public void Search_FiltersEntriesBySourceText_AndShowsAnEmptyMessageWhenNothingMatches()
+    {
+        var sourceMatch = GaEntry(
+            feature: "Copilot Fusion",
+            kind: "preview",
+            date: new DateOnly(2026, 9, 4),
+            title: "Research preview announced") with
+        {
+            Sources =
+            [
+                new TimelineEntrySource
+                {
+                    CollectionName = "news",
+                    Slug = "fusion-research-preview",
+                    Title = "HydraFusion unique source",
+                    ExternalUrl = "https://example.com/fusion",
+                    PrimarySectionName = "github-copilot"
+                }
+            ]
+        };
+        var entries = new[] { GaEntry(), sourceMatch };
+        _mockApiClient
+            .Setup(x => x.GetSectionTimelineAsync(It.IsAny<string>(), It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, DateOnly? from, DateOnly? to, IReadOnlyList<string>? _, CancellationToken _) =>
+                IsFutureCall(from, to) ? [] : entries);
+
+        var cut = RenderPage();
+        var search = cut.Find("#timeline-search");
+
+        search.Input("hydrafusion");
+
+        cut.FindAll(".timeline-entry").Should().ContainSingle();
+        cut.Find(".timeline-name").TextContent.Should().Be("Research preview announced");
+
+        search.Input("no-such-timeline-entry");
+
+        cut.FindAll(".timeline-entry").Should().BeEmpty();
+        cut.Find(".timeline-empty").TextContent.Should().Contain("No dates match your search");
+
+        search.Input(string.Empty);
+
+        cut.FindAll(".timeline-entry").Should().HaveCount(2);
+    }
+
     [Theory]
     [InlineData("day", "10 Mar 2026")]
     [InlineData("month", "Mar 2026")]

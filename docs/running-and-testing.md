@@ -112,6 +112,16 @@ This is the easiest way to run and debug the application.
 
 ## Troubleshooting
 
+### Development startup stalls
+
+Development mode runs AppHost directly under `dotnet watch`, with hot reload enabled. The runner disables Aspire's CLI run hook only inside the watcher job. Launching the CLI under the watcher can stall at "Connecting to AppHost..." before API or Web starts.
+
+The runner records the launch time (Europe/Brussels), project, profile, process ID, console output and watcher exit code in `.tmp/logs/console.log`. If a startup job exits, it reports failure without waiting for all health checks. On startup failure it prints captured console output and job errors before cleanup, and saves them in `.tmp/logs/startup-diagnostics.log`. Retrying keeps the previous attempt's logs in `.tmp/logs/previous-startup/` instead of deleting them. Integration test logs are left in place.
+
+For launches that use the Aspire CLI outside this workflow, its detailed logs are under `~/.aspire/logs/`. A stalled backchannel can be visible there even when the console only shows "Connecting to AppHost...".
+
+After changing `TechHubRunner.psm1`, open a new PowerShell terminal so `Run` uses the updated module.
+
 ### File Watching in Dev Containers
 
 `DOTNET_USE_POLLING_FILE_WATCHER=false` switches `dotnet watch` to native file-change notifications. It does not disable watching, and avoids polling the entire directory tree. Use this setting when the .NET polling watcher crashes with a duplicate-file exception.

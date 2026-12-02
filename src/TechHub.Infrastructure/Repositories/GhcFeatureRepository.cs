@@ -54,11 +54,24 @@ public sealed class GhcFeatureRepository : IGhcFeatureRepository
                         ORDER BY e.event_date DESC, e.id LIMIT 1) AS event_description,
                        COALESCE(f.release_date,
                                 (SELECT EXTRACT(EPOCH FROM e.event_date)::bigint FROM content_timeline_events e
-                                 WHERE e.feature_id = f.id
-                                 ORDER BY e.event_date DESC, e.id LIMIT 1)) AS release_date
+                                 WHERE e.feature_id = f.id AND e.collection_name <> 'roundups'
+                                 ORDER BY CASE e.kind
+                                              WHEN 'ga' THEN 0
+                                              WHEN 'launch' THEN 1
+                                              WHEN 'release' THEN 1
+                                              WHEN 'preview' THEN 2
+                                              ELSE 3
+                                          END,
+                                          e.event_date,
+                                          e.id
+                                 LIMIT 1)) AS release_date
                 FROM product_features f
                 JOIN products p ON p.id = f.product_id
                 WHERE f.product_id IN (SELECT id FROM tree)
+                  AND EXISTS (
+                      SELECT 1 FROM content_timeline_events e
+                      WHERE e.feature_id = f.id AND e.collection_name <> 'roundups'
+                  )
             ),
             links AS (
                 SELECT l.feature_id, l.collection_name, l.item_slug, l.is_thumbnail, l.sort_order, FALSE AS is_detected

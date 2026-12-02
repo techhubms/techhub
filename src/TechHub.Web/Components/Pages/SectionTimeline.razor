@@ -71,11 +71,22 @@
                 <p>@SeoDescription</p>
             </div>
 
+            <div class="timeline-search">
+                <input id="timeline-search"
+                       type="search"
+                       class="timeline-search-input"
+                       placeholder="Search timeline…"
+                       aria-label="Search timeline events"
+                       autocomplete="off"
+                       @bind="_searchText"
+                       @bind:event="oninput" />
+            </div>
+
             <TimelineView @key="sectionData.Name"
-                          Entries="_viewEntries"
-                          Notice="_notice"
+                          Entries="FilteredEntries"
+                          Notice="VisibleNotice"
                           AriaLabel="@($"{sectionData.Title} timeline")"
-                          EmptyText="No dates found for this selection.">
+                          EmptyText="@EmptyTimelineText">
                 <Detail Context="entry">
                     <ul class="timeline-sources" aria-label="Sources">
                         @foreach (var source in _entriesById[entry.Id].Sources)
@@ -150,6 +161,7 @@ else
     private IReadOnlyList<TimelineEntry> _entries = [];
     private IReadOnlyList<TimelineViewEntry> _viewEntries = [];
     private Dictionary<string, TimelineEntry> _entriesById = new(StringComparer.Ordinal);
+    private string _searchText = string.Empty;
     private string? _activeKinds;
     private bool _showAll;
     private FutureWindow _futureWindow;
@@ -186,6 +198,16 @@ else
         $"The dates that articles in {sectionData?.Title ?? SectionName} give: what moves to preview or general availability, and what is deprecated or retired. " +
         "The same date, stated by several articles, is shown once. Open a card to see where it comes from.";
 
+    private IReadOnlyList<TimelineViewEntry> FilteredEntries =>
+        string.IsNullOrWhiteSpace(_searchText)
+            ? _viewEntries
+            : _viewEntries.Where(MatchesSearch).ToList();
+
+    private TimelineViewNotice? VisibleNotice => string.IsNullOrWhiteSpace(_searchText) ? _notice : null;
+
+    private string EmptyTimelineText =>
+        string.IsNullOrWhiteSpace(_searchText) ? "No dates found for this selection." : "No dates match your search.";
+
     protected override void OnInitialized()
     {
         _persistSubscription = ApplicationState.RegisterOnPersisting(PersistState);
@@ -199,6 +221,7 @@ else
             : null;
         if (sectionData?.Name != nextSection?.Name)
         {
+            _searchText = string.Empty;
             _requestedKey = null;
             _loadedKey = null;
             _loadVersion++;
@@ -283,6 +306,27 @@ else
                 Logger.LogWarning(ex, "A superseded timeline request failed.");
             }
         }
+    }
+
+    private bool MatchesSearch(TimelineViewEntry viewEntry)
+    {
+        var entry = _entriesById[viewEntry.Id];
+        var searchableText = string.Join(" ", new string?[]
+        {
+            viewEntry.Title,
+            viewEntry.DateLabel,
+            viewEntry.Description,
+            entry.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            entry.DatePrecision,
+            entry.Kind,
+            entry.Product,
+            entry.Feature,
+            string.Join(" ", viewEntry.Badges.Select(badge => badge.Text)),
+            string.Join(" ", entry.Sources.Select(source => source.Title))
+        });
+
+        var words = _searchText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return words.All(word => searchableText.Contains(word, StringComparison.OrdinalIgnoreCase));
     }
 
     private void SetEntries(IReadOnlyList<TimelineEntry> entries, int hiddenFutureCount)

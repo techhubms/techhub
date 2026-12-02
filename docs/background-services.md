@@ -28,7 +28,7 @@ The other API background services wait for `StartupStateService` before doing an
 
 ## Content Processing
 
-Fetches due enabled RSS feeds, categorizes new items with AI and writes them to `content_items`. It checks right after startup when scheduled runs are enabled, then every `IntervalMinutes` (default 1) using a periodic timer. Each feed has its own polling interval (default 60 minutes), measured from its persisted last check, including failed downloads. Idle checks create no job. Manual triggers check all enabled feeds immediately. After each run it trims job history to `PurgeJobKeepCount` (500) and purges failed URL records older than `FailedUrlRetentionDays` (7) so they are retried. It clears the content cache only when the run added items, because clearing it after a run that found nothing new would force every page to rebuild its cached data from the database. The pipeline itself is described in [content-processing.md](content-processing.md).
+Fetches due enabled RSS feeds, categorizes new items with AI and writes them to `content_items`. It checks right after startup when scheduled runs are enabled, then every `IntervalMinutes` (default 1) using a periodic timer. Each feed has its own polling interval (default 60 minutes), measured from its persisted last check, including failed downloads. Idle checks create no job. Manual triggers check all enabled feeds immediately. After each run it keeps the newest `PurgeJobKeepCount` (500) scheduled, completed content-processing jobs; other job types and statuses are retained. It also purges failed URL records older than `FailedUrlRetentionDays` (7) so they are retried. It clears the content cache only when the run added items, because clearing it after a run that found nothing new would force every page to rebuild its cached data from the database. The pipeline itself is described in [content-processing.md](content-processing.md).
 
 ## Roundup Generator
 
@@ -62,7 +62,7 @@ Admins start runs from the dashboard or the `/api/admin/*` endpoints (see [admin
 
 - Each service runs one job at a time. The newsletter service queues every manual trigger in arrival order, preserving each request's run kind, recipient and sections, including triggers received during an active send. Other services queue at most one follow-up run.
 - Cancel stops the currently running content processing, roundup generation or content fixer run. The job is recorded as `aborted`. The newsletter service has no cancel.
-- Jobs are stored in `content_processing_jobs` with a type (`content-processing`, `roundup-generation`, `content-cleanup`, `ad-hoc-processing`), a trigger (`scheduled` or `manual`), a status (`running`, `completed`, `failed`, `aborted`), counters and a log shown on the dashboard.
+- Jobs are stored in `content_processing_jobs` with a type (`content-processing`, `roundup-generation`, `content-cleanup`, `ad-hoc-processing`, `timeline-backfill`), a trigger (`scheduled` or `manual`), a status (`running`, `completed`, `failed`, `aborted`), counters and a log shown on the dashboard.
 - Newsletter manual triggers also exist (weekly or daily run, and test sends) and are recorded in the send log instead.
 
 ## Error Handling
