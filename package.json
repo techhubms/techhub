@@ -4,7 +4,7 @@
     "husky": "^9.1.7",
     "jsdom": "^31.0.1",
     "markdownlint-cli2": "^0.24.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   },
   "scripts": {
     "prepare": "husky",
