@@ -158,6 +158,11 @@ production database.
 with Azure credentials, and the workflow never checks out PR code (it only uses the PR number).
 It logs in to Azure through the `staging` environment, which only accepts runs from `main`.
 
+GitHub blocks `pull_request_target` in public repositories unless an Actions policy allows it, and a
+blocked run ends in `startup_failure`. The repository policy "Allow pull_request_target only for PR
+environment teardown" (Settings → Actions → Policies) allows the event for
+`.github/workflows/pr-env-teardown.yml` only.
+
 ### Nightly PR Environment Teardown
 
 **File**: [.github/workflows/pr-env-nightly-teardown.yml](../.github/workflows/pr-env-nightly-teardown.yml)
