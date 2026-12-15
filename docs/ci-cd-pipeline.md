@@ -96,7 +96,10 @@ regardless — see [docs/network-architecture.md](network-architecture.md).
 **To deploy/refresh a PR preview**: go to GitHub Actions → "CI Pipeline" → "Run workflow", keep
 `main` selected, and provide the PR number as the `pr_number` input. The workflow checks out
 `refs/pull/{pr_number}/head`, builds and pushes images, deploys the preview, and runs Playwright
-E2E tests against it. Runs dispatched from any other branch fail, because the `staging`
+E2E tests against it. Deploy and E2E use the exact commit that was built, and report their
+results as the `Deploy PR Preview` and `E2E Tests (PR Preview)` check runs on that commit, so the
+PR's required checks are satisfied even though the run itself belongs to `main`. A new push to the
+PR needs a new preview run. Runs dispatched from any other branch fail, because the `staging`
 environment only accepts `main` (see [GitHub Environments](#github-environments)). PRs from forks
 are refused: the preview jobs run the PR's own scripts with Azure and GHCR credentials, so only
 branches in this repository can be previewed.
@@ -327,6 +330,7 @@ In the multi-job pipelines (`ci.yml`, `cd.yml`) and in `pr-env-teardown.yml`, th
 | `packages: write` | Jobs that push or delete ghcr.io images (`build-and-push`, `pr-preview-build-and-push`, `pr-preview-teardown`) | Push images and apply retention |
 | `pull-requests: write` | `pr-preview-deploy`, `pr-preview-teardown` | Post and update the preview comment |
 | `security-events: write` | `security`, `codeql` | Upload Trivy and CodeQL results |
+| `checks: write` | `pr-preview-build-and-push`, `pr-preview-deploy`, `pr-preview-e2e` | Report the preview results as check runs on the PR's head commit |
 
 This keeps the quality-check jobs, which run `npm ci`, NuGet restores and tests, from minting an Azure token or pushing an image that would then be deployed. Secrets and tokens are passed to shell steps through `env:` rather than written into the script text.
 
