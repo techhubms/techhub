@@ -36,11 +36,11 @@ Runs all quality checks on every PR push. PR preview build/deploy/E2E only run w
 **Triggers**:
 
 - Push to `main` branch (CI + production deployment)
-- Manual dispatch (CI + production deployment)
+- Manual dispatch (CI + production deployment). On any branch other than `main` only the CI jobs run: images are not built or pushed, and nothing is deployed.
 
 Runs all quality checks and, when they pass, builds images and deploys to production. There is no staging deployment job.
 
-**CI Jobs** (run in parallel): in `ci.yml` they run only on `pull_request` events (not on manual dispatch and not on closed PRs). In `cd.yml` they run on every push to `main` and on manual dispatch.
+**CI Jobs** (run in parallel): in `ci.yml` they run only on `pull_request` events (not on manual dispatch). In `cd.yml` they run on every push to `main` and on manual dispatch.
 
 1. **Build** - Builds the entire .NET solution
 2. **Unit Tests** - Runs all unit tests
@@ -190,7 +190,7 @@ Runs `Renew-WildcardCertificates.ps1` to renew the Let's Encrypt wildcard certif
 
 ### Main Branch Deployment Jobs
 
-Run only after the quality gate passes, and never on PRs.
+Run only on `main` after the quality gate passes, and never on PRs.
 
 1. **Build & Push** - Calls `Build-Images.ps1` to build Docker images and push to `ghcr.io`
    - Tags images with a timestamp (`yyyyMMddHHmmss` format)
