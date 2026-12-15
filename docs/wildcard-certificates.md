@@ -125,7 +125,7 @@ The Key Vault firewall uses `defaultAction: Deny`, and public access is only ena
 
 ### Initial seeding
 
-On the first production deploy, the PFX files are supplied through the `WILDCARD_CERT_HUB_MS` and `WILDCARD_CERT_XEBIA_MS` environment variables (GitHub environment secrets in CI). `Sync-KeyVaultSecrets.ps1` writes them to the `wildcard-hub-ms` and `wildcard-xebia-ms` Key Vault secrets and skips them on later deploys when the secrets already exist. After that, `Renew-WildcardCertificates.ps1` keeps the Key Vault secrets current.
+On the first production deploy, the PFX files are supplied through the `WILDCARD_CERT_HUB_MS` and `WILDCARD_CERT_XEBIA_MS` environment variables of a local `Deploy-Infrastructure.ps1` run. `Sync-KeyVaultSecrets.ps1` writes them to the `wildcard-hub-ms` and `wildcard-xebia-ms` Key Vault secrets. It overwrites the Key Vault secret whenever a value is provided and keeps it when the variable is empty, so the certificates are deliberately **not** GitHub secrets: the CD pipeline would otherwise write the original PFX over every renewed certificate, and the private keys would sit in GitHub for no reason. After the first deploy, `Renew-WildcardCertificates.ps1` keeps the Key Vault secrets current.
 
 ## Renewal Schedule
 

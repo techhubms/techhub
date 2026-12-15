@@ -15,6 +15,7 @@ Describe "Setup-OidcAuthentication" {
         Add-CliRule $cli 'gh' '^gh auth status' 'Logged in'
         Add-CliRule $cli 'az' '^az ad app show' '{"displayName":"sp-techhubms","appId":"91fe5f39-bee3-48b1-b976-e8ba4e41d84e"}'
         Add-CliRule $cli 'az' '^az ad app federated-credential list' '[]'
+        Add-CliRule $cli 'az' '^az ad app federated-credential delete' ''
         Add-CliRule $cli 'az' '^az ad app federated-credential create' '' -Action {
             param($a)
             $file = "$($a[([array]::IndexOf(@($a | ForEach-Object { "$_" }), '--parameters') + 1)])"
@@ -61,12 +62,12 @@ Describe "Setup-OidcAuthentication" {
     }
 
     Context "Federated credentials" {
-        It "Creates the four GitHub Actions credentials against the GitHub OIDC issuer" {
+        It "Creates the three GitHub Actions credentials against the GitHub OIDC issuer" {
             $result = Invoke-ScriptUnderTest $scriptPath
 
             $result.ExitCode | Should -Be 0
-            $created | Should -HaveCount 4
-            $created.name | Should -Be @('techhub-environment-staging', 'techhub-environment-production', 'techhub-ref-main', 'techhub-pull-request')
+            $created | Should -HaveCount 3
+            $created.name | Should -Be @('techhub-environment-staging', 'techhub-environment-production', 'techhub-ref-main')
             foreach ($cred in $created) {
                 $cred.issuer | Should -Be 'https://token.actions.githubusercontent.com'
                 $cred.audiences | Should -Be @('api://AzureADTokenExchange')
@@ -80,8 +81,35 @@ Describe "Setup-OidcAuthentication" {
                 'repo:techhubms/techhub:environment:staging'
                 'repo:techhubms/techhub:environment:production'
                 'repo:techhubms/techhub:ref:refs/heads/main'
-                'repo:techhubms/techhub:pull_request'
             )
+        }
+
+        It "Deletes the retired pull_request credential, which let any PR branch log in to Azure" {
+            Add-CliRule $cli 'az' '^az ad app federated-credential list' '[{"name":"techhub-ref-main"},{"name":"techhub-pull-request"}]' -First
+
+            $result = Invoke-ScriptUnderTest $scriptPath
+
+            $result.ExitCode | Should -Be 0
+            $deletes = @(Get-CliCalls $cli '^az ad app federated-credential delete')
+            $deletes | Should -HaveCount 1
+            $deletes[0] | Should -Match "--id $defaultAppId --federated-credential-id techhub-pull-request"
+        }
+
+        It "Does not delete anything when the retired credential is absent" {
+            Invoke-ScriptUnderTest $scriptPath | Out-Null
+
+            @(Get-CliCalls $cli '^az ad app federated-credential delete') | Should -BeNullOrEmpty
+        }
+
+        It "Exits 1 without setting variables when the retired credential cannot be deleted" {
+            Add-CliRule $cli 'az' '^az ad app federated-credential list' '[{"name":"techhub-pull-request"}]' -First
+            Add-CliRule $cli 'az' '^az ad app federated-credential delete' 'denied' -ExitCode 1 -First
+
+            $result = Invoke-ScriptUnderTest $scriptPath
+
+            $result.ExitCode | Should -Be 1
+            $result.Output | Should -Match "Failed to delete 'techhub-pull-request'"
+            @(Get-CliCalls $cli '^gh variable set') | Should -BeNullOrEmpty
         }
 
         It "Uses the GitHubRepo parameter for subjects and variables" {
@@ -98,7 +126,7 @@ Describe "Setup-OidcAuthentication" {
         }
 
         It "Is idempotent: creates only credentials that do not exist yet" {
-            Add-CliRule $cli 'az' '^az ad app federated-credential list' '[{"name":"techhub-ref-main"},{"name":"techhub-pull-request"}]' -First
+            Add-CliRule $cli 'az' '^az ad app federated-credential list' '[{"name":"techhub-ref-main"}]' -First
 
             $result = Invoke-ScriptUnderTest $scriptPath
 
