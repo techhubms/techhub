@@ -319,7 +319,7 @@ dotnet test tests/TechHub.E2E.Tests/TechHub.E2E.Tests.csproj `
 
 ## Workflow Permissions
 
-Every workflow grants its `GITHUB_TOKEN` only `contents: read` at the top level. Jobs that need more declare it themselves:
+In the multi-job pipelines (`ci.yml`, `cd.yml`) and in `pr-env-teardown.yml`, the `GITHUB_TOKEN` gets only `contents: read` at the top level, and jobs that need more declare it themselves. The single-job workflows (nightly teardown, certificate renewal) declare their permissions at the top level, because their one job needs them anyway.
 
 | Permission | Granted to | Why |
 |---|---|---|
@@ -328,7 +328,12 @@ Every workflow grants its `GITHUB_TOKEN` only `contents: read` at the top level.
 | `pull-requests: write` | `pr-preview-deploy`, `pr-preview-teardown` | Post and update the preview comment |
 | `security-events: write` | `security`, `codeql` | Upload Trivy and CodeQL results |
 
-This keeps jobs that run third-party code, such as `npm ci` or NuGet restores, from minting an Azure token or pushing an image that would then be deployed. Secrets and tokens are passed to shell steps through `env:` rather than written into the script text.
+This keeps the quality-check jobs, which run `npm ci`, NuGet restores and tests, from minting an Azure token or pushing an image that would then be deployed. Secrets and tokens are passed to shell steps through `env:` rather than written into the script text.
+
+Some jobs with Azure access still run third-party packages, so a compromised dependency there could reach Azure:
+
+- `deploy-production` restores and builds the solution for the production E2E run in the same job as the Azure login. The E2E run stays in that job on purpose, so the `deploy-production` concurrency group also covers it (see [Main Branch Deployment Jobs](#main-branch-deployment-jobs)).
+- Certificate renewal installs certbot and its Azure DNS plugin from PyPI in the job that logs in to Azure. Not all of those packages are pinned to exact versions.
 
 ## Azure Authentication
 
