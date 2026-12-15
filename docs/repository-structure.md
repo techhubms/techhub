@@ -230,9 +230,10 @@ Temporary working directory for AI assistants and development tasks (gitignored)
 ### Other Hidden Directories
 
 - **`.github/`** - GitHub Actions workflows, dependency automation, and AI assistant configuration
-  - `workflows/ci.yml` - CI pipeline: quality checks run on pull requests, PR preview build/deploy/E2E run on manual dispatch only, and preview teardown runs automatically when a PR closes
+  - `workflows/ci.yml` - CI pipeline: quality checks run on pull requests, PR preview build/deploy/E2E run on manual dispatch from `main` only
   - `workflows/cd.yml` - CD pipeline: runs on pushes to `main` (CI + production deployment)
   - `workflows/dependency-review.yml` - Dependency review on pull requests
+  - `workflows/pr-env-teardown.yml` - Removes a PR's preview environment when the PR closes (`pull_request_target`, runs from `main`)
   - `workflows/pr-env-nightly-teardown.yml` - Nightly teardown of leftover PR preview environments
   - `workflows/renew-wildcard-certificates.yml` - Monthly renewal of the Let's Encrypt wildcard certificates
   - `dependabot.yml` - Weekly dependency updates

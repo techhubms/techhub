@@ -1,0 +1,99 @@
+name: PR Environment Teardown
+
+# Removes a PR's preview environment as soon as the PR is closed.
+#
+# Security model: `pull_request_target` runs the workflow definition from `main`, never from the PR,
+# and this workflow never checks out PR code; it only uses the PR number. The Azure login goes
+# through the `staging` environment, which only accepts runs from `main`, so a PR branch cannot
+# obtain an Azure token by editing a workflow.
+on:
+  pull_request_target:
+    branches: [main]
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-preview-teardown:
+    name: Teardown PR Preview
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+      pull-requests: write
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Azure Login
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Delete PR preview App Service sites
+        shell: pwsh
+        run: |
+          ./scripts/Deploy-PrPreview.ps1 `
+            -PrNumber $env:PR_NUMBER `
+            -Action teardown
+
+      - name: Update PR comment to reflect teardown
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cat > /tmp/pr-preview-removed.md << 'EOF'
+          <!-- PR-PREVIEW -->
+          ## ✅ PR Preview Environment Removed
+
+          The preview environment for this pull request has been removed.
+          EOF
+
+          # Find the existing PR preview comment and update it
+          COMMENT_ID=$(gh api "repos/${{ github.repository }}/issues/${PR_NUMBER}/comments" \
+            --jq 'first(.[] | select(.body | startswith("<!-- PR-PREVIEW -->")) | .id) // empty')
+
+          if [ -n "$COMMENT_ID" ]; then
+            gh api "repos/${{ github.repository }}/issues/comments/${COMMENT_ID}" \
+              --method PATCH \
+              -f body="$(cat /tmp/pr-preview-removed.md)"
+          else
+            gh pr comment "$PR_NUMBER" --repo "${{ github.repository }}" --body-file /tmp/pr-preview-removed.md
+          fi
+
+      - name: Delete PR preview images from GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ORG="techhubms"
+
+          for PKG in techhub-api techhub-web; do
+            echo "Deleting images tagged pr-${PR_NUMBER}-* from ${PKG}..."
+
+            VERSION_IDS=$(gh api "/orgs/${ORG}/packages/container/${PKG}/versions?per_page=100" \
+              --jq "[.[] | select(any(.metadata.container.tags[]; startswith(\"pr-${PR_NUMBER}-\"))) | .id] | .[]" \
+              2>/dev/null || true)
+
+            if [ -z "$VERSION_IDS" ]; then
+              echo "  No images found for PR #${PR_NUMBER} in ${PKG}"
+              continue
+            fi
+
+            while IFS= read -r VERSION_ID; do
+              echo "  Deleting version ${VERSION_ID}..."
+              gh api --method DELETE \
+                "/orgs/${ORG}/packages/container/${PKG}/versions/${VERSION_ID}" \
+                --silent \
+              && echo "  [OK] Deleted ${VERSION_ID}" \
+              || echo "  [WARN] Failed to delete ${VERSION_ID}"
+            done <<< "$VERSION_IDS"
+          done

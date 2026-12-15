@@ -3,7 +3,7 @@ name: CI Pipeline
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, closed]
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -26,26 +26,26 @@ on:
 #   so preview deployments to the shared PR-preview App Service Plan never happen without an
 #   explicit decision — this is the primary cost/load control lever for that shared plan.
 #   Configure "Deploy PR Preview" as a required branch-protection status check so a preview
-#   must be manually triggered (and pass) before merge.
-# - The teardown job runs automatically when a PR is closed, to keep the shared PR-preview
-#   plan's cost/load down without requiring manual cleanup.
+#   must be manually triggered (and pass) before merge. Dispatch from `main`: the `staging`
+#   environment only accepts runs from `main`. Previews are refused for fork PRs, whose code would
+#   otherwise run with Azure and GHCR credentials.
+# - Teardown on PR close lives in pr-env-teardown.yml (`pull_request_target`, runs from `main`).
 
+# Least privilege: the default token can only read. Jobs that need more (OIDC login to Azure,
+# pushing/deleting images, PR comments, uploading security results) declare it themselves, so jobs
+# that run third-party code such as `npm ci` can never mint an Azure token or push an image.
 permissions:
   contents: read
-  id-token: write
-  packages: write
-  pull-requests: write
-  security-events: write
 
 # ════════════════════════════════════════════════════════════════════════════════
-# CI JOBS — Run on every trigger except closed PRs
+# CI JOBS — Run on every pull_request event
 # ════════════════════════════════════════════════════════════════════════════════
 
 jobs:
   build:
     name: Build .NET Solution
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    if: github.event_name == 'pull_request'
 
     steps:
       - name: Checkout code
@@ -72,7 +72,7 @@ jobs:
   test-unit:
     name: Unit Tests
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    if: github.event_name == 'pull_request'
 
     steps:
       - name: Checkout code
@@ -127,7 +127,7 @@ jobs:
   test-integration:
     name: Integration Tests
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    if: github.event_name == 'pull_request'
 
     steps:
       - name: Checkout code
@@ -186,7 +186,7 @@ jobs:
   test-powershell:
     name: PowerShell Tests
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    if: github.event_name == 'pull_request'
 
     steps:
       - name: Checkout code
@@ -221,7 +221,7 @@ jobs:
   test-javascript:
     name: JavaScript Tests
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    if: github.event_name == 'pull_request'
 
     steps:
       - name: Checkout code
@@ -242,7 +242,7 @@ jobs:
   lint:
     name: Lint & Format Check
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    if: github.event_name == 'pull_request'
 
     steps:
       - name: Checkout code
@@ -283,7 +283,10 @@ jobs:
   security:
     name: Security Scan
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      security-events: write
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
@@ -331,7 +334,10 @@ jobs:
   codeql:
     name: CodeQL Analysis
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      security-events: write
 
     steps:
       - name: Checkout code
@@ -353,7 +359,7 @@ jobs:
     name: Code Coverage Report
     runs-on: ubuntu-latest
     needs: [test-unit, test-integration]
-    if: always() && github.event_name == 'pull_request' && github.event.action != 'closed'
+    if: always() && github.event_name == 'pull_request'
 
     steps:
       - name: Download unit coverage
@@ -416,7 +422,7 @@ jobs:
     name: Quality Gate
     runs-on: ubuntu-latest
     needs: [build, test-unit, test-integration, test-powershell, test-javascript, lint, security, codeql]
-    if: always() && github.event_name == 'pull_request' && github.event.action != 'closed'
+    if: always() && github.event_name == 'pull_request'
 
     steps:
       - name: Check quality gate
@@ -551,6 +557,9 @@ jobs:
     name: Build & Push Docker Images (PR Preview)
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      packages: write
     concurrency:
       group: pr-preview-${{ inputs.pr_number }}
       cancel-in-progress: true
@@ -565,6 +574,19 @@ jobs:
             exit 1
           fi
 
+      - name: Refuse fork pull requests
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+        run: |
+          # Preview jobs run the PR's own scripts with Azure and GHCR credentials, so only
+          # branches in this repository (whose authors already have push access) may be previewed.
+          HEAD_REPO=$(gh api "repos/${{ github.repository }}/pulls/${PR_NUMBER}" --jq '.head.repo.full_name // ""')
+          if [ "$HEAD_REPO" != "${{ github.repository }}" ]; then
+            echo "::error::PR #${PR_NUMBER} comes from '${HEAD_REPO:-a deleted fork}', not ${{ github.repository }}. Previews are only built for branches in this repository."
+            exit 1
+          fi
+
       - name: Checkout PR head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -575,7 +597,10 @@ jobs:
         run: echo "image-tag=pr-${{ inputs.pr_number }}-$(date -u +'%Y%m%d%H%M%S')" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GitHub Container Registry
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io --username "${{ github.actor }}" --password-stdin
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USER" --password-stdin
 
       - name: Build and push images
         shell: pwsh
@@ -591,6 +616,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: pr-preview-build-and-push
     if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
     environment:
       name: staging
       url: "https://app-techhub-web-pr-${{ inputs.pr_number }}.azurewebsites.net"
@@ -720,84 +749,3 @@ jobs:
           name: playwright-traces-preview
           path: tests/TechHub.E2E.Tests/bin/Release/net11.0/playwright-traces/
           retention-days: 7
-
-  # ════════════════════════════════════════════════════════════════════════════════
-  # PR PREVIEW TEARDOWN — Runs when PR is closed (no quality gate needed)
-  # ════════════════════════════════════════════════════════════════════════════════
-
-  pr-preview-teardown:
-    name: Teardown PR Preview
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' && github.event.action == 'closed'
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Azure Login
-        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-
-      - name: Delete PR preview App Service sites
-        shell: pwsh
-        run: |
-          ./scripts/Deploy-PrPreview.ps1 `
-            -PrNumber ${{ github.event.pull_request.number }} `
-            -Action teardown
-
-      - name: Update PR comment to reflect teardown
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          PR_NUMBER="${{ github.event.pull_request.number }}"
-
-          cat > /tmp/pr-preview-removed.md << 'EOF'
-          <!-- PR-PREVIEW -->
-          ## ✅ PR Preview Environment Removed
-
-          The preview environment for this pull request has been removed.
-          EOF
-
-          # Find the existing PR preview comment and update it
-          COMMENT_ID=$(gh api "repos/${{ github.repository }}/issues/${PR_NUMBER}/comments" \
-            --jq 'first(.[] | select(.body | startswith("<!-- PR-PREVIEW -->")) | .id) // empty')
-
-          if [ -n "$COMMENT_ID" ]; then
-            gh api "repos/${{ github.repository }}/issues/comments/${COMMENT_ID}" \
-              --method PATCH \
-              -f body="$(cat /tmp/pr-preview-removed.md)"
-          else
-            gh pr comment "$PR_NUMBER" --body-file /tmp/pr-preview-removed.md
-          fi
-
-      - name: Delete PR preview images from GHCR
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          PR_NUMBER="${{ github.event.pull_request.number }}"
-          ORG="techhubms"
-
-          for PKG in techhub-api techhub-web; do
-            echo "Deleting images tagged pr-${PR_NUMBER}-* from ${PKG}..."
-
-            VERSION_IDS=$(gh api "/orgs/${ORG}/packages/container/${PKG}/versions?per_page=100" \
-              --jq "[.[] | select(any(.metadata.container.tags[]; startswith(\"pr-${PR_NUMBER}-\"))) | .id] | .[]" \
-              2>/dev/null || true)
-
-            if [ -z "$VERSION_IDS" ]; then
-              echo "  No images found for PR #${PR_NUMBER} in ${PKG}"
-              continue
-            fi
-
-            while IFS= read -r VERSION_ID; do
-              echo "  Deleting version ${VERSION_ID}..."
-              gh api --method DELETE \
-                "/orgs/${ORG}/packages/container/${PKG}/versions/${VERSION_ID}" \
-                --silent \
-              && echo "  [OK] Deleted ${VERSION_ID}" \
-              || echo "  [WARN] Failed to delete ${VERSION_ID}"
-            done <<< "$VERSION_IDS"
-          done

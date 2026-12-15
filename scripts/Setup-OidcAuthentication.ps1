@@ -12,10 +12,10 @@
       - techhub-environment-staging    repo:...:environment:staging
       - techhub-environment-production repo:...:environment:production
       - techhub-ref-main               repo:...:ref:refs/heads/main
-      - techhub-pull-request           repo:...:pull_request
 
-    The pull_request subject covers PR preview jobs that have no GitHub environment assigned
-    (pr-preview-build-and-push, pr-preview-teardown), including Dependabot PRs.
+    The retired techhub-pull-request credential (repo:...:pull_request) is deleted if present: it let
+    a workflow on any same-repository PR branch log in to Azure. PR teardown now runs from main
+    through the staging environment, and both GitHub environments only accept runs from main.
 
     After running this script, ensure no AZURE_CREDENTIALS secret exists in GitHub - it is not used.
 
@@ -110,24 +110,21 @@ $credentials = @(
     @{
         name        = 'techhub-environment-staging'
         subject     = "repo:$GitHubRepo`:environment:staging"
-        description = 'Staging environment deployments (deploy-staging-infra, pr-preview-deploy, redeploy-pr-env)'
+        description = 'PR preview deploy and teardown (pr-preview-deploy, pr-preview-teardown); staging only accepts runs from main'
     },
     @{
         name        = 'techhub-environment-production'
         subject     = "repo:$GitHubRepo`:environment:production"
-        description = 'Production environment deployments (deploy-production)'
+        description = 'Production environment deployments (deploy-production); production only accepts runs from main'
     },
     @{
         name        = 'techhub-ref-main'
         subject     = "repo:$GitHubRepo`:ref:refs/heads/main"
-        description = 'CD pipeline jobs on main branch without a GitHub environment (deploy-shared-infra, build-and-push, teardown-all-pr-envs)'
-    },
-    @{
-        name        = 'techhub-pull-request'
-        subject     = "repo:$GitHubRepo`:pull_request"
-        description = 'PR preview jobs without a GitHub environment assignment, including Dependabot PRs (pr-preview-build-and-push, pr-preview-teardown)'
+        description = 'Scheduled jobs on main without a GitHub environment (teardown-all-pr-envs, renew)'
     }
 )
+
+$retiredCredentialNames = @('techhub-pull-request')
 
 # Fetch existing credentials once to avoid redundant API calls
 $existingOutput = az ad app federated-credential list --id $AppId -o json 2>&1
@@ -138,6 +135,24 @@ if ($LASTEXITCODE -ne 0) {
 }
 $existingCredentials = $existingOutput | ConvertFrom-Json
 $existingNames = @($existingCredentials | ForEach-Object { $_.name })
+
+foreach ($retiredName in $retiredCredentialNames) {
+    if ($existingNames -notcontains $retiredName) {
+        continue
+    }
+
+    $deleteOutput = az ad app federated-credential delete `
+        --id $AppId `
+        --federated-credential-id $retiredName 2>&1
+
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  [FAIL] Failed to delete '$retiredName'" -ForegroundColor Red
+        Write-Host $deleteOutput -ForegroundColor Red
+        exit 1
+    }
+
+    Write-Host "  [OK]   Deleted retired credential $retiredName" -ForegroundColor Green
+}
 
 $tmpFile = $null
 try {

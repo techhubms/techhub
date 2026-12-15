@@ -24,10 +24,10 @@ PR failures show up under "CI Pipeline" and production deployments under "CD Pip
 
 **Triggers**:
 
-- Pull requests to `main` branch (opened, synchronize, reopened, closed) — runs quality-gate checks only
-- Manual dispatch (`workflow_dispatch` with a required `pr_number` input) — builds, deploys, and E2E-tests a PR preview environment for that PR
+- Pull requests to `main` branch (opened, synchronize, reopened) — runs quality-gate checks only
+- Manual dispatch from `main` (`workflow_dispatch` with a required `pr_number` input) — builds, deploys, and E2E-tests a PR preview environment for that PR
 
-Runs all quality checks on every PR push. PR preview build/deploy/E2E only run when explicitly triggered, and teardown runs automatically when a PR is closed (closing a PR runs only the teardown job, no quality checks) - see [PR Preview Environments](#pr-preview-environments) below.
+Runs all quality checks on every PR push. PR preview build/deploy/E2E only run when explicitly triggered, and teardown runs automatically when a PR is closed (in a separate workflow, see [PR Environment Teardown](#pr-environment-teardown)) - see [PR Preview Environments](#pr-preview-environments) below.
 
 ### CD Pipeline (Production)
 
@@ -93,10 +93,13 @@ close or via nightly teardown), so it never bills while no PR previews are activ
 subnet (`snet-app-service-pr`) is still created once by `infrastructure.bicep` and persists
 regardless — see [docs/network-architecture.md](network-architecture.md).
 
-**To deploy/refresh a PR preview**: go to GitHub Actions → "CI Pipeline" → "Run workflow", select
-the PR's branch, and provide the PR number as the `pr_number` input. The workflow checks out
-`refs/pull/{pr_number}/head` regardless of which ref is selected in the UI, builds and pushes
-images, deploys the preview, and runs Playwright E2E tests against it.
+**To deploy/refresh a PR preview**: go to GitHub Actions → "CI Pipeline" → "Run workflow", keep
+`main` selected, and provide the PR number as the `pr_number` input. The workflow checks out
+`refs/pull/{pr_number}/head`, builds and pushes images, deploys the preview, and runs Playwright
+E2E tests against it. Runs dispatched from any other branch fail, because the `staging`
+environment only accepts `main` (see [GitHub Environments](#github-environments)). PRs from forks
+are refused: the preview jobs run the PR's own scripts with Azure and GHCR credentials, so only
+branches in this repository can be previewed.
 
 When triggered, a **fully isolated preview environment** is deployed inside the **production
 resource group** (`rg-techhub-prod`), using the shared PR-preview App Service Plan
@@ -113,12 +116,7 @@ production database.
 4. A comment is posted (or updated) on the PR with the preview URL
 5. Playwright E2E tests run against the preview URL (`Category=Performance` excluded)
 
-**On PR closed** (automatic, `pull_request` trigger, no quality gate or manual dispatch required):
-
-1. The PR-specific App Service sites are deleted
-2. The PR-specific PostgreSQL server is deleted
-3. Docker images tagged for the PR are cleaned up from **ghcr.io**
-4. The PR comment is updated to confirm the environment has been removed
+**On PR closed** (automatic, no quality gate or manual dispatch required): see [PR Environment Teardown](#pr-environment-teardown).
 
 **Key properties of PR preview environments**:
 
@@ -141,6 +139,21 @@ production database.
 # Remove the PR #42 preview environment
 ./scripts/Deploy-PrPreview.ps1 -PrNumber 42 -Action teardown
 ```
+
+### PR Environment Teardown
+
+**File**: [.github/workflows/pr-env-teardown.yml](../.github/workflows/pr-env-teardown.yml)
+
+**Trigger**: a pull request to `main` is closed (`pull_request_target`).
+
+1. The PR-specific App Service sites are deleted
+2. The PR-specific PostgreSQL server is deleted
+3. Docker images tagged for the PR are cleaned up from **ghcr.io**
+4. The PR comment is updated to confirm the environment has been removed
+
+`pull_request_target` runs the workflow definition from `main`, so a PR cannot change what runs
+with Azure credentials, and the workflow never checks out PR code (it only uses the PR number).
+It logs in to Azure through the `staging` environment, which only accepts runs from `main`.
 
 ### Nightly PR Environment Teardown
 
@@ -304,6 +317,19 @@ dotnet test tests/TechHub.E2E.Tests/TechHub.E2E.Tests.csproj `
 - Non-root user for security
 - Includes curl for health checks
 
+## Workflow Permissions
+
+Every workflow grants its `GITHUB_TOKEN` only `contents: read` at the top level. Jobs that need more declare it themselves:
+
+| Permission | Granted to | Why |
+|---|---|---|
+| `id-token: write` | Jobs that log in to Azure (`deploy-production`, `pr-preview-deploy`, `pr-preview-teardown`, the nightly teardown, certificate renewal) | Mint the OIDC token for Azure login |
+| `packages: write` | Jobs that push or delete ghcr.io images (`build-and-push`, `pr-preview-build-and-push`, `pr-preview-teardown`) | Push images and apply retention |
+| `pull-requests: write` | `pr-preview-deploy`, `pr-preview-teardown` | Post and update the preview comment |
+| `security-events: write` | `security`, `codeql` | Upload Trivy and CodeQL results |
+
+This keeps jobs that run third-party code, such as `npm ci` or NuGet restores, from minting an Azure token or pushing an image that would then be deployed. Secrets and tokens are passed to shell steps through `env:` rather than written into the script text.
+
 ## Azure Authentication
 
 The pipeline authenticates to Azure using [OIDC (Workload Identity Federation)](https://docs.github.com/en/actions/security-for-github-actions/security-hardening-your-deployments/configuring-openid-connect-in-azure). GitHub Actions obtains a short-lived token from Azure at job start - no long-lived credentials are stored in GitHub at all.
@@ -315,16 +341,15 @@ The pipeline authenticates to Azure using [OIDC (Workload Identity Federation)](
 
 ### Federated Credentials
 
-Four federated credentials on `sp-techhubms` cover every job in the pipeline:
+Three federated credentials on `sp-techhubms` cover every job in the pipeline:
 
 | Credential name | OIDC subject | Jobs covered |
 |---|---|---|
-| `techhub-environment-staging` | `repo:...:environment:staging` | `pr-preview-deploy` |
+| `techhub-environment-staging` | `repo:...:environment:staging` | `pr-preview-deploy`, `pr-preview-teardown` |
 | `techhub-environment-production` | `repo:...:environment:production` | `deploy-production` |
 | `techhub-ref-main` | `repo:...:ref:refs/heads/main` | `teardown-all-pr-envs` (nightly scheduled job), `renew` (monthly certificate renewal) |
-| `techhub-pull-request` | `repo:...:pull_request` | `pr-preview-teardown` (also works for Dependabot PRs, which cannot read repository secrets but can use OIDC variables) |
 
-The `pull_request` credential is used by the `pr-preview-teardown` job, which runs when a PR closes. Preview deploys (`workflow_dispatch`) use the `staging` environment credential instead.
+Every subject is reachable only from `main`: the `staging` and `production` environments only accept runs from `main`. There is deliberately no `pull_request` credential, because it would let a workflow on any PR branch log in to Azure. `Setup-OidcAuthentication.ps1` deletes the retired `techhub-pull-request` credential if it still exists.
 
 ### Setup
 
@@ -363,8 +388,8 @@ Configure these per-environment in GitHub repository settings → Environments �
 | `POSTGRES_ADMIN_PASSWORD` | - | Required | Production DB admin password. `Deploy-Infrastructure.ps1` reads this from Key Vault automatically if not set; only needed explicitly in CI or on first deploy before Key Vault is populated. |
 | `AZURE_AD_CLIENT_SECRET` | - | Required | Entra ID client secret for user authentication — set via `Manage-EntraId.ps1 -Environment production`. |
 | `NEWSLETTER_UNSUBSCRIBE_SECRET` | - | Required | HMAC key used to sign newsletter unsubscribe and confirm links. Set once on initial deploy; `Sync-KeyVaultSecrets.ps1` preserves the existing Key Vault value on subsequent deploys if the env var is absent. |
-| `WILDCARD_CERT_HUB_MS` | - | Required | PFX certificate for the `*.hub.ms` wildcard TLS domain. Set once on initial deploy or at renewal time; skipped on re-deploy if already in Key Vault. |
-| `WILDCARD_CERT_XEBIA_MS` | - | Required | PFX certificate for the `*.xebia.ms` wildcard TLS domain. Set once on initial deploy or at renewal time; skipped on re-deploy if already in Key Vault. |
+| `WILDCARD_CERT_HUB_MS` | - | - | Not stored in GitHub. Only supplied as a local environment variable on the very first deploy; after that `Renew-WildcardCertificates.ps1` keeps the Key Vault secret current. See [wildcard-certificates.md](wildcard-certificates.md). |
+| `WILDCARD_CERT_XEBIA_MS` | - | - | Same as `WILDCARD_CERT_HUB_MS`, for `*.xebia.ms`. |
 
 > **Values not needed as GitHub secrets:** The Entra ID tenant and client IDs for the admin dashboard are set in `infra/parameters/prod-applications.bicepparam` (they are identifiers, not secrets). Only the client secret is a GitHub secret. The AI service uses managed identity and RBAC, so no AI key exists. The ACS email endpoint (`NEWSLETTER_ACS_ENDPOINT`) is captured from infrastructure deployment outputs and written to Key Vault automatically. Only values that Azure cannot provide at deploy time live as GitHub secrets.
 
@@ -375,15 +400,19 @@ Create these environments in GitHub:
 ### Staging Environment
 
 - **Name**: `staging`
+- **Deployment branches**: `main` only
 - **Protection rules**: None (auto-deploy)
-- **Purpose**: Provides the OIDC federated credential subject (`environment:staging`) for `pr-preview-deploy`. PR environments are deployed into `rg-techhub-prod` — there are no separate staging Azure resources.
+- **Purpose**: Provides the OIDC federated credential subject (`environment:staging`) for `pr-preview-deploy` and `pr-preview-teardown`. PR environments are deployed into `rg-techhub-prod` — there are no separate staging Azure resources.
 
 ### Production Environment
 
 - **Name**: `production`
-- **Protection rules**:
-  - Required reviewers (at least 1)
-  - Wait timer: 5 minutes (optional)
+- **Deployment branches**: `main` only
+- **Protection rules**: None (every merge to `main` deploys automatically)
+
+The `main`-only branch rule is what protects the environment secrets and the environment OIDC
+credentials: without it, a workflow pushed to any branch could declare `environment: production`
+and receive the production secrets and an Azure token.
 
 ## Deployment Process
 
