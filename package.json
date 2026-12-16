@@ -1,8 +1,8 @@
 {
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.0",
     "husky": "^9.1.7",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.3.0",
     "markdownlint-cli2": "^0.24.2",
     "vitest": "^5.1.2"
   },
