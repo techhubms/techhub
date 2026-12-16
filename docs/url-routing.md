@@ -95,8 +95,9 @@ Every HTTP request passes through these stages in order. A stage that produces a
 | 7b | Auth | `UseAuthentication` + `UseAuthorization` | Cookie/OIDC authentication |
 | 7c | Rate limiter | `UseRateLimiter` | 429 if over limit |
 | 7d | Dotted author filter | `InvalidRouteSegmentMiddleware` | Validates dotted author names after rate limiting; valid HEAD requests return **200** without Blazor |
-| 7e | Admin token | `AdminTokenValidationMiddleware` | **OIDC challenge** when MSAL cache empty |
-| 7f | Antiforgery | `UseAntiforgery` | Validates antiforgery tokens |
+| 7e | Author render limit | `AuthorRenderLimitMiddleware` | **503** when too many author pages are rendering; see [Rate Limiting](#rate-limiting) |
+| 7f | Admin token | `AdminTokenValidationMiddleware` | **OIDC challenge** when MSAL cache empty |
+| 7g | Antiforgery | `UseAntiforgery` | Validates antiforgery tokens |
 | 8a | Static assets | `MapStaticAssets` | Serves fingerprinted/optimized assets |
 | 8b | MCP server | `MapMcp("/mcp")` | MCP JSON-RPC over POST, rate limited by `web-mcp` |
 | 8c | Blazor routing | `MapRazorComponents<App>` | Renders matching Razor page, rate limited by `web-general` |
@@ -452,7 +453,7 @@ Rate limiting protects the public web surface against excessive requests and bot
 
 A page load costs several permits of `web-general`: the document request plus, for the interactive circuit, the SignalR negotiate request and the WebSocket upgrade. A request over the limit waits in the queue until the next window (up to a minute), and one that does not fit in the queue gets **429**.
 
-**Author page concurrency**: a distributed crawl requests author pages from many IPs, so the per-IP limit never triggers while the large HTML responses add up in memory (the Web app has crashed with an `OutOfMemoryException` under such a crawl). A global concurrency limiter therefore caps how many `web-authors` requests render at the same time across all clients. It runs before the per-IP policy. `RateLimiting:AuthorPageConcurrency` (default 4) sets the number of simultaneous renders and `RateLimiting:AuthorPageQueue` (default 16) how many requests wait for a free slot. A request that does not fit gets **503** with `Retry-After: 10`, because the server is busy rather than the client being over its quota. Loopback clients in Development and requests with the E2E bypass token are exempt.
+**Author page concurrency**: a distributed crawl requests author pages from many IPs, so the per-IP limit never triggers while the large HTML responses add up in memory (the Web app has crashed with an `OutOfMemoryException` under such a crawl). A global concurrency limiter therefore caps how many `web-authors` requests render at the same time across all clients. It runs after the per-IP policy and the dotted-name check, so a client over its quota gets **429** without taking a place in the queue, and only requests that will really render wait for a slot. `RateLimiting:AuthorPageConcurrency` (default 4) sets the number of simultaneous renders and `RateLimiting:AuthorPageQueue` (default 16) how many requests wait for a free slot. A request that does not fit gets **503** with `Retry-After: 10`, because the server is busy rather than the client being over its quota. Loopback clients in Development and requests with the E2E bypass token are exempt.
 
 Requests from loopback addresses are exempt **in Development only**. In other environments a spoofed `X-Forwarded-For: 127.0.0.1` header must not bypass the limits, because forwarded headers are processed before the rate limiter.
 

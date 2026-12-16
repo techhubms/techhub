@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Antiforgery;
@@ -9,7 +8,6 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.Http.Resilience;
-using Microsoft.Extensions.Options;
 using Microsoft.Identity.Web;
 using Microsoft.Identity.Web.UI;
 using ModelContextProtocol.Protocol;
@@ -373,32 +371,19 @@ builder.Services.AddHttpClient<ApiHealthCheck>(client =>
 // Loopback exemptions are scoped to Development so that a spoofed X-Forwarded-For: 127.0.0.1
 // cannot bypass rate limiting in production (UseForwardedHeaders runs before UseRateLimiter).
 var isLoopbackExempt = builder.Environment.IsDevelopment();
-const string AuthorPagesPolicy = "web-authors";
 builder.Services.AddOptions<RateLimitingOptions>()
     .BindConfiguration(RateLimitingOptions.ConfigurationKey);
+builder.Services.AddSingleton<AuthorRenderLimiter>();
 builder.Services.AddRateLimiter(options =>
 {
     // Per-IP fixed-window policy. Loopback exemption is restricted to Development: UseForwardedHeaders
     // rewrites RemoteIpAddress before UseRateLimiter runs, so a spoofed X-Forwarded-For: 127.0.0.1
     // could otherwise bypass rate limiting in production.
-    static string? GetExemptionKey(HttpContext context, bool isLoopbackExempt)
-    {
-        var ip = context.Connection.RemoteIpAddress;
-        if (isLoopbackExempt && ip != null && IPAddress.IsLoopback(ip))
-        {
-            return "loopback";
-        }
-
-        // The E2E suite runs from a single runner IP; its secret token (never the IP) is what exempts it.
-        var bypassToken = context.RequestServices.GetRequiredService<IOptionsMonitor<RateLimitingOptions>>().CurrentValue.E2EBypassToken;
-        return E2ERateLimitBypass.Matches(context, bypassToken) ? "e2e-bypass" : null;
-    }
-
     void AddPerIpPolicy(string policyName, int permitLimit, int queueLimit)
     {
         options.AddPolicy(policyName, context =>
         {
-            if (GetExemptionKey(context, isLoopbackExempt) is { } exemptionKey)
+            if (RateLimitExemptions.GetKey(context, isLoopbackExempt) is { } exemptionKey)
             {
                 return RateLimitPartition.GetNoLimiter(exemptionKey);
             }
@@ -416,45 +401,17 @@ builder.Services.AddRateLimiter(options =>
         });
     }
 
-    // A distributed crawl asks for author pages from many IPs, so the per-IP limit does not stop the renders from
-    // adding up in memory (each page is a large HTML response). This limiter caps how many author pages render at
-    // the same time across all clients and sheds the rest with 503. It runs before the per-IP policy.
-    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
-    {
-        var policyName = context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName;
-        if (policyName != AuthorPagesPolicy || GetExemptionKey(context, isLoopbackExempt) is not null)
-        {
-            return RateLimitPartition.GetNoLimiter("unlimited");
-        }
-
-        var limits = context.RequestServices.GetRequiredService<IOptionsMonitor<RateLimitingOptions>>().CurrentValue;
-        return RateLimitPartition.GetConcurrencyLimiter(
-            partitionKey: "author-pages",
-            factory: _ => new ConcurrencyLimiterOptions
-            {
-                PermitLimit = Math.Max(1, limits.AuthorPageConcurrency),
-                QueueLimit = Math.Max(0, limits.AuthorPageQueue),
-                QueueProcessingOrder = QueueProcessingOrder.OldestFirst
-            });
-    });
-
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
     options.OnRejected = async (context, token) =>
     {
-        var response = context.HttpContext.Response;
         if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
         {
-            response.Headers.RetryAfter =
+            context.HttpContext.Response.Headers.RetryAfter =
                 ((int)retryAfter.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            await response.WriteAsync("Rate limit exceeded. Please retry later.", token);
-            return;
         }
 
-        // Only the concurrency limiter rejects without a retry hint: the server is busy, the client is not at fault.
-        response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-        response.Headers.RetryAfter = "10";
-        await response.WriteAsync("The server is busy. Please retry later.", token);
+        await context.HttpContext.Response.WriteAsync("Rate limit exceeded. Please retry later.", token);
     };
 
     // General page requests: 90/min per IP (covers Blazor Server HTML, enhanced navigation and the SignalR
@@ -463,7 +420,7 @@ builder.Services.AddRateLimiter(options =>
 
     // Author detail pages render a large author sidebar; bound repeated crawls without
     // consuming the quota needed for the visitor's SignalR connection.
-    AddPerIpPolicy(AuthorPagesPolicy, permitLimit: 20, queueLimit: 0);
+    AddPerIpPolicy(AuthorRenderLimiter.PolicyName, permitLimit: 20, queueLimit: 0);
 
     // RSS feed endpoints: stricter limit — bot-targeted content syndication.
     AddPerIpPolicy("web-rss", permitLimit: 20, queueLimit: 0);
@@ -649,6 +606,8 @@ app.UseRateLimiter();
 app.UseWhen(
     ctx => InvalidRouteSegmentMiddleware.IsDottedAuthorPath(ctx.Request.Path.Value),
     branch => branch.UseInvalidRouteSegmentFilter());
+// After the per-IP limit and the dotted-name check, so only requests that will really render wait for a slot.
+app.UseMiddleware<AuthorRenderLimitMiddleware>();
 app.UseAdminTokenValidation();
 app.UseAntiforgery();
 
@@ -673,7 +632,7 @@ app.MapRazorComponents<App>()
         if (endpoint is RouteEndpointBuilder route &&
             string.Equals(route.RoutePattern.RawText, "/all/authors/{authorName}", StringComparison.OrdinalIgnoreCase))
         {
-            endpoint.Metadata.Add(new EnableRateLimitingAttribute(AuthorPagesPolicy));
+            endpoint.Metadata.Add(new EnableRateLimitingAttribute(AuthorRenderLimiter.PolicyName));
         }
     });
 

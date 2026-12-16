@@ -20,8 +20,7 @@ namespace TechHub.Web.Tests.Endpoints;
 /// <see cref="StubApiHandler"/> and the OIDC scheme by <see cref="RecordingOidcHandler"/>, so tests never
 /// touch the network, Entra ID or the file system.
 /// </summary>
-internal sealed class TechHubWebFactory(string environment, Func<HttpRequestMessage, CancellationToken, Task>? beforeApiResponse = null)
-    : WebApplicationFactory<Program>
+internal sealed class TechHubWebFactory(string environment) : WebApplicationFactory<Program>
 {
     private readonly MemoryConfigurationProvider _config = new(new MemoryConfigurationSource());
 
@@ -50,7 +49,7 @@ internal sealed class TechHubWebFactory(string environment, Func<HttpRequestMess
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton(SignOuts);
-            services.AddHttpClient<TechHubApiClient>().ConfigurePrimaryHttpMessageHandler(() => new StubApiHandler(beforeApiResponse));
+            services.AddHttpClient<TechHubApiClient>().ConfigurePrimaryHttpMessageHandler(() => new StubApiHandler());
             services.AddHttpClient<ApiHealthCheck>().ConfigurePrimaryHttpMessageHandler(() => new StubApiHandler());
 
             // Register a recording OIDC scheme so tests can verify federated sign-out without Azure AD.
@@ -137,23 +136,11 @@ public abstract class TechHubWebFixtureBase : IAsyncDisposable
 /// <summary>Answers the few API calls made during Web startup and by the RSS proxy; everything else is 404.</summary>
 public sealed class StubApiHandler : HttpMessageHandler
 {
-    private readonly Func<HttpRequestMessage, CancellationToken, Task>? _beforeResponse;
-
-    public StubApiHandler(Func<HttpRequestMessage, CancellationToken, Task>? beforeResponse = null)
-    {
-        _beforeResponse = beforeResponse;
-    }
-
-    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        if (_beforeResponse is not null)
-        {
-            await _beforeResponse(request, cancellationToken);
-        }
-
-        return (request.RequestUri?.AbsolutePath switch
+        return Task.FromResult(request.RequestUri?.AbsolutePath switch
         {
             "/api/sections" => Ok("[]", "application/json"),
             "/api/sections/github-copilot/timeline" => Ok("[]", "application/json"),

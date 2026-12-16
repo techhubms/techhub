@@ -1,0 +1,46 @@
+using Microsoft.AspNetCore.RateLimiting;
+
+namespace TechHub.Web.RateLimiting;
+
+/// <summary>
+/// Holds a render slot of <see cref="AuthorRenderLimiter"/> for the duration of an author page request and answers
+/// <c>503</c> with <c>Retry-After</c> when the render queue is full. It runs after the rate limiter, so a client that is
+/// over its per-IP quota is rejected there and never takes a place in this queue.
+/// </summary>
+internal sealed class AuthorRenderLimitMiddleware
+{
+    private readonly RequestDelegate _next;
+    private readonly AuthorRenderLimiter _limiter;
+    private readonly bool _isLoopbackExempt;
+
+    public AuthorRenderLimitMiddleware(RequestDelegate next, AuthorRenderLimiter limiter, IHostEnvironment environment)
+    {
+        _next = next;
+        _limiter = limiter;
+        _isLoopbackExempt = environment.IsDevelopment();
+    }
+
+    public async Task InvokeAsync(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        var policyName = context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName;
+        if (policyName != AuthorRenderLimiter.PolicyName || RateLimitExemptions.GetKey(context, _isLoopbackExempt) is not null)
+        {
+            await _next(context);
+            return;
+        }
+
+        using var lease = await _limiter.AcquireAsync(context.RequestAborted);
+        if (!lease.IsAcquired)
+        {
+            // The server is busy; the client is not over its quota, so this is a 503 rather than a 429.
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            context.Response.Headers.RetryAfter = "10";
+            await context.Response.WriteAsync("The server is busy. Please retry later.", context.RequestAborted);
+            return;
+        }
+
+        await _next(context);
+    }
+}
