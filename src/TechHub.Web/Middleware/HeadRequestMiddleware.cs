@@ -1,3 +1,4 @@
+using TechHub.Core.Security;
 using TechHub.Core.Validation;
 
 namespace TechHub.Web.Middleware;
@@ -30,7 +31,8 @@ namespace TechHub.Web.Middleware;
 /// <para>
 /// This middleware must be placed immediately before <c>UseRouting()</c> so that the method
 /// rewrite (HEAD → GET) is visible to endpoint selection. <c>UseInvalidRouteSegmentFilter</c>
-/// must run before this middleware so that invalid paths are already rejected with 404.
+/// normally runs before this middleware; dotted author paths are validated after routing
+/// and rate limiting.
 /// </para>
 /// </summary>
 public class HeadRequestMiddleware
@@ -78,6 +80,12 @@ public class HeadRequestMiddleware
         var lastSlash = path.LastIndexOf('/', StringComparison.Ordinal);
         var lastSegment = path.AsSpan()[(lastSlash + 1)..];
         var isExtensionless = !lastSegment.Contains('.');
+
+        // Dotted authors must be routed and rate limited before the author lookup.
+        if (!isExtensionless && ProbeDetector.IsAuthorDetailPath(path))
+        {
+            context.Items[typeof(HeadRequestMiddleware)] = true;
+        }
 
         if (isExtensionless && !IsShortCircuitExcluded(context.Request.Path))
         {
@@ -145,5 +153,7 @@ public class HeadRequestMiddleware
 public static class HeadRequestMiddlewareExtensions
 {
     public static IApplicationBuilder UseHeadRequestHandling(this IApplicationBuilder builder)
-        => builder.UseMiddleware<HeadRequestMiddleware>();
+    {
+        return builder.UseMiddleware<HeadRequestMiddleware>();
+    }
 }

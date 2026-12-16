@@ -68,6 +68,29 @@ public class HeadRequestMiddlewareTests
         context.Request.Method.Should().Be("HEAD", "method must be restored to HEAD after next() returns");
     }
 
+    [Fact]
+    public async Task InvokeAsync_HeadDottedAuthor_RewritesForRoutingAndMarksOriginalMethod()
+    {
+        string? methodSeenByNext = null;
+        var marked = false;
+        RequestDelegate next = ctx =>
+        {
+            methodSeenByNext = ctx.Request.Method;
+            marked = ctx.Items.ContainsKey(typeof(HeadRequestMiddleware));
+            return Task.CompletedTask;
+        };
+        var middleware = new HeadRequestMiddleware(next);
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Head;
+        context.Request.Path = "/all/authors/.NET Team";
+
+        await middleware.InvokeAsync(context);
+
+        methodSeenByNext.Should().Be(HttpMethods.Get);
+        marked.Should().BeTrue();
+        context.Request.Method.Should().Be(HttpMethods.Head);
+    }
+
     [Theory]
     [InlineData("/_blazor")]
     [InlineData("/_blazor/negotiate")]

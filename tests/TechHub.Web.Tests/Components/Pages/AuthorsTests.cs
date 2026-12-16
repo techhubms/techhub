@@ -1,4 +1,5 @@
 using Bunit;
+using Bunit.TestDoubles;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Http;
@@ -21,6 +22,8 @@ namespace TechHub.Web.Tests.Components.Pages;
 public class AuthorsTests : BunitContext
 {
     private readonly Mock<ITechHubApiClient> _mockApiClient;
+    private readonly AuthorCache _authorCache = new(TimeProvider.System);
+    private readonly BunitPersistentComponentState _persistentState;
 
     public AuthorsTests()
     {
@@ -54,6 +57,7 @@ public class AuthorsTests : BunitContext
             .ReturnsAsync(new CollectionItemsResponse([], 0));
 
         Services.AddSingleton(_mockApiClient.Object);
+        Services.AddSingleton(_authorCache);
 
         // ContentItemsGrid (child component) requires SectionCache and logger
         var sectionCache = new SectionCache();
@@ -62,7 +66,7 @@ public class AuthorsTests : BunitContext
         Services.AddSingleton<ILogger<ContentItemsGrid>>(Mock.Of<ILogger<ContentItemsGrid>>());
         Services.AddScoped<ContentGridStateCache>();
 
-        AddBunitPersistentComponentState();
+        _persistentState = AddBunitPersistentComponentState();
         SetRendererInfo(new RendererInfo("Server", true));
 
         JSInterop.SetupVoid("markScriptsReady");
@@ -240,5 +244,132 @@ public class AuthorsTests : BunitContext
         links[0].GetAttribute("href").Should().Be("/all/authors/Alice%20Smith");
         links[1].GetAttribute("href").Should().Be("/all/authors/Bob%20Jones");
         links[2].GetAttribute("href").Should().Be("/all/authors/Charlie%20Brown");
+    }
+
+    [Fact]
+    public void Authors_LargeList_RendersOnlyOnePageAndOffersNextPage()
+    {
+        _mockApiClient.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Enumerable.Range(1, 125)
+                .Select(i => new AuthorSummary { Name = $"Author {i:D3}", ItemCount = 1 })
+                .ToArray());
+
+        var cut = Render<Authors>();
+        cut.WaitForState(() => cut.FindAll(".author-sidebar-link").Count > 0);
+
+        cut.FindAll(".author-sidebar-link").Should().HaveCount(50);
+        var pagination = cut.FindAll(".author-pagination");
+        pagination.Should().HaveCount(2);
+        pagination[0].NextElementSibling!.Matches(".author-sidebar-list").Should().BeTrue();
+        pagination[1].PreviousElementSibling!.Matches(".author-sidebar-list").Should().BeTrue();
+        foreach (var control in pagination)
+        {
+            control.QuerySelector("a[aria-label='Next author page']")!
+                .GetAttribute("href").Should().Contain("authorPage=2");
+        }
+    }
+
+    [Fact]
+    public void Authors_FilterMatchesAuthorBeyondFirstPage()
+    {
+        _mockApiClient.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Enumerable.Range(1, 125)
+                .Select(i => new AuthorSummary { Name = $"Author {i:D3}", ItemCount = 1 })
+                .ToArray());
+
+        var cut = Render<Authors>();
+        cut.WaitForState(() => cut.FindAll(".author-sidebar-link").Count > 0);
+        cut.Find(".author-filter-input").Input("Author 125");
+
+        cut.FindAll(".author-sidebar-link").Should().ContainSingle()
+            .Which.TextContent.Should().Contain("Author 125");
+    }
+
+    [Fact]
+    public void Authors_MultiplePages_ReuseAuthorData()
+    {
+        var first = Render<Authors>();
+        first.WaitForState(() => first.FindAll(".author-sidebar-link").Count > 0);
+        var second = Render<Authors>();
+        second.WaitForState(() => second.FindAll(".author-sidebar-link").Count > 0);
+
+        _mockApiClient.Verify(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public void Authors_SelectedAuthorBeyondFirstPage_IsVisibleAndHighlighted()
+    {
+        _mockApiClient.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Enumerable.Range(1, 125)
+                .Select(i => new AuthorSummary { Name = $"Author {i:D3}", ItemCount = 1 })
+                .ToArray());
+
+        var cut = Render<Authors>(parameters => parameters.Add(p => p.AuthorName, "Author 125"));
+        cut.WaitForState(() => cut.FindAll(".author-sidebar-link").Count > 0);
+
+        cut.Find(".author-sidebar-link.active").TextContent.Should().Contain("Author 125");
+        cut.Find(".author-pagination").TextContent.Should().Contain("Page 3 of 3");
+    }
+
+    [Theory]
+    [InlineData("2", "Author 051", "Page 2 of 3")]
+    [InlineData("999", "Author 101", "Page 3 of 3")]
+    [InlineData("invalid", "Author 001", "Page 1 of 3")]
+    public void Authors_PageQuery_ShowsRequestedOrClampedPage(string pageNumber, string firstAuthor, string pageLabel)
+    {
+        _mockApiClient.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Enumerable.Range(1, 125)
+                .Select(i => new AuthorSummary { Name = $"Author {i:D3}", ItemCount = 1 })
+                .ToArray());
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"/all/authors?authorPage={pageNumber}");
+
+        var cut = Render<Authors>();
+        cut.WaitForState(() => cut.FindAll(".author-sidebar-link").Count > 0);
+
+        cut.FindAll(".author-sidebar-link")[0].TextContent.Should().Contain(firstAuthor);
+        cut.Find(".author-pagination").TextContent.Should().Contain(pageLabel);
+    }
+
+    [Fact]
+    public void Authors_SearchQuery_FiltersAcrossAllPages()
+    {
+        _mockApiClient.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Enumerable.Range(1, 125)
+                .Select(i => new AuthorSummary { Name = $"Author {i:D3}", ItemCount = 1 })
+                .ToArray());
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/all/authors?authorSearch=Author%20125");
+
+        var cut = Render<Authors>();
+        cut.WaitForState(() => cut.FindAll(".author-sidebar-link").Count > 0);
+
+        cut.FindAll(".author-sidebar-link").Should().ContainSingle().Which.TextContent.Should().Contain("Author 125");
+    }
+
+    [Fact]
+    public void Authors_RestoredPage_RendersBoundedSnapshotWhileCacheReloads()
+    {
+        IReadOnlyList<AuthorSummary> authors = Enumerable.Range(1, 125)
+            .Select(i => new AuthorSummary { Name = $"Author {i:D3}", ItemCount = 1 })
+            .ToArray();
+        _mockApiClient.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(authors);
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/all/authors?authorSearch=Author&authorPage=2");
+        var prerender = Render<Authors>();
+        prerender.WaitForState(() => prerender.FindAll(".author-sidebar-link").Count == 50);
+        _persistentState.TriggerOnPersisting();
+        _authorCache.Invalidate();
+        var response = new TaskCompletionSource<IReadOnlyList<AuthorSummary>?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mockApiClient.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>())).Returns(response.Task);
+
+        var restored = Render<Authors>();
+
+        restored.FindAll(".author-sidebar-link").Should().HaveCount(50);
+        restored.FindAll(".author-sidebar-link")[0].TextContent.Should().Contain("Author 051");
+        restored.Find(".author-pagination").TextContent.Should().Contain("Page 2 of 3");
+        restored.Find(".author-filter-input").GetAttribute("value").Should().Be("Author");
+        restored.Find(".author-pagination a[aria-label='Next author page']")
+            .GetAttribute("href").Should().Contain("authorSearch=Author");
+        restored.Find(".authors-select-prompt").TextContent.Should().Contain("Select an author");
+        response.SetResult(authors);
+        restored.WaitForState(() => restored.FindAll(".author-sidebar-link").Count == 50);
     }
 }

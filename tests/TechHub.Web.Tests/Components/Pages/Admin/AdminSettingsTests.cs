@@ -18,12 +18,14 @@ public class AdminSettingsTests : AdminPageTestBase
     private readonly Mock<ITechHubApiClient> _api = new();
     private readonly SectionCache _sectionCache = A.SectionCache.WithSections("ai").Build();
     private readonly HeroBannerCache _heroBannerCache = new();
+    private readonly AuthorCache _authorCache = new(TimeProvider.System);
 
     public AdminSettingsTests()
     {
         Services.AddSingleton(_api.Object);
         Services.AddSingleton(_sectionCache);
         Services.AddSingleton(_heroBannerCache);
+        Services.AddSingleton(_authorCache);
 
         SetupSettings([CreateSetting("ContentProcessor", true), CreateSetting("Newsletter", false)]);
     }
@@ -135,6 +137,23 @@ public class AdminSettingsTests : AdminPageTestBase
         _sectionCache.GetSectionByName("ai").Should().BeNull("the cache is replaced, not merged");
         _heroBannerCache.IsInitialized.Should().BeTrue();
         _heroBannerCache.Data.Should().BeSameAs(heroData);
+        cut.Find(".admin-alert-success").TextContent.Should().Contain("All caches invalidated successfully.");
+    }
+
+    [Fact]
+    public async Task InvalidateCaches_Success_ClearsAuthorCache()
+    {
+        _api.SetupSequence(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new AuthorSummary { Name = "Old", ItemCount = 1 }])
+            .ReturnsAsync([new AuthorSummary { Name = "Updated", ItemCount = 1 }]);
+        _api.Setup(x => x.GetAllSectionsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<Section>());
+        await _authorCache.GetAsync(_api.Object, CancellationToken.None);
+        var cut = Render<AdminSettings>();
+
+        cut.Find("#invalidate-caches").Click();
+        var authors = await _authorCache.GetAsync(_api.Object, CancellationToken.None);
+
+        authors.Should().ContainSingle().Which.Name.Should().Be("Updated");
         cut.Find(".admin-alert-success").TextContent.Should().Contain("All caches invalidated successfully.");
     }
 

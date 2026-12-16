@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using TechHub.Core.Models;
+using TechHub.Core.Security;
 using TechHub.Core.Validation;
 using TechHub.Web.Services;
 
@@ -143,6 +144,10 @@ public partial class UrlNormalizationMiddleware
         var hadHtmlExtension = Array.Exists(rawSegments, s => s.EndsWith(".html", StringComparison.OrdinalIgnoreCase));
 
         var normalizedSegments = rawSegments.Select(NormalizeSegment).ToArray();
+        if (ProbeDetector.IsAuthorDetailPath(path))
+        {
+            normalizedSegments[^1] = rawSegments[^1];
+        }
 
         // Apply section rename redirects (e.g., /coding/* → /dotnet/*). Done after segment
         // normalization so that /coding/2025-01-01-slug.html → /dotnet/slug in one redirect.

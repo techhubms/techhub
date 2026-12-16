@@ -89,7 +89,7 @@ Admin pages use `AdminLayout` instead of `MainLayout`. See [admin.md](admin.md) 
 </html>
 ```
 
-The author list is loaded once and persisted across prerender and hydration. Typing in the filter box narrows the list in the component (no API call), and each author link navigates to `/all/authors/{authorName}`. The `authors` entry in the `all` section is a custom collection, not a content type.
+The author list is shared in a short-lived Web cache. The sidebar displays at most 50 authors per page, with pagination above and below the list, and the persisted prerender state contains only that page. Typing filters the complete list without another API call; the search form and page links also work without JavaScript. Each author link navigates to `/all/authors/{authorName}`. The `authors` entry in the `all` section is a custom collection, not a content type.
 
 **About Page** (`About.razor`):
 

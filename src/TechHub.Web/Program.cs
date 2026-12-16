@@ -171,6 +171,7 @@ builder.Services.AddHealthChecks()
 
 // Hero banner cache for immediate rendering without per-request API calls
 builder.Services.AddSingleton<HeroBannerCache>();
+builder.Services.AddSingleton<AuthorCache>();
 
 // Background service to periodically refresh the HeroBannerCache from the API
 builder.Services.AddHostedService<HeroBannerCacheRefreshService>();
@@ -549,10 +550,11 @@ if (!app.Environment.IsDevelopment())
 // Intercepts empty 4xx responses and re-executes through /not-found so browsers receive
 // a full HTML page instead of an empty body (which Chrome reports as
 // ERR_HTTP_RESPONSE_CODE_FAILURE). The original 4xx status code is preserved.
-// Excluded for /_blazor: a 404 from a gone circuit is expected and must not be
-// re-executed as an application error (would corrupt the OTel span name).
+// Excluded for HEAD (which has no response body) and /_blazor: a 404 from a gone
+// circuit must not be re-executed as an application error (would corrupt the OTel span name).
 app.UseWhen(
-    ctx => !ctx.Request.Path.StartsWithSegments("/_blazor", StringComparison.OrdinalIgnoreCase),
+    ctx => !HttpMethods.IsHead(ctx.Request.Method) &&
+        !ctx.Request.Path.StartsWithSegments("/_blazor", StringComparison.OrdinalIgnoreCase),
     branch => branch.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true));
 
 // ── Security and protocol ─────────────────────────────────────────────────────
@@ -585,9 +587,10 @@ app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = contentTypeProv
 
 // ── Request filter ────────────────────────────────────────────────────────────
 // Rejects scanner probes, unknown file extensions, and structurally invalid first segments.
-// Placed here — after static files but before auth and routing — so invalid paths never
-// reach the auth stack or endpoint selection.
-app.UseInvalidRouteSegmentFilter();
+// Dotted authors are validated after routing and rate limiting to protect the cache lookup.
+app.UseWhen(
+    ctx => !InvalidRouteSegmentMiddleware.IsDottedAuthorPath(ctx.Request.Path.Value),
+    branch => branch.UseInvalidRouteSegmentFilter());
 
 // ── HEAD request handling (must be immediately before UseRouting) ───────────────
 // Extension-less HEAD requests (Blazor page routes) are short-circuited with 200 OK
@@ -608,6 +611,9 @@ app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
+app.UseWhen(
+    ctx => InvalidRouteSegmentMiddleware.IsDottedAuthorPath(ctx.Request.Path.Value),
+    branch => branch.UseInvalidRouteSegmentFilter());
 app.UseAdminTokenValidation();
 app.UseAntiforgery();
 

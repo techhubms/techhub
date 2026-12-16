@@ -10,8 +10,16 @@
 
 /* Author filter input in sidebar */
 .author-filter-box {
-    position: relative;
+    display: flex;
+    align-items: stretch;
+    gap: var(--spacing-2);
     margin-bottom: var(--spacing-2);
+}
+
+.author-filter-input-wrapper {
+    position: relative;
+    flex: 1;
+    min-width: 0;
 }
 
 .author-filter-input {
@@ -47,8 +55,7 @@
 .author-filter-clear {
     position: absolute;
     right: var(--spacing-2);
-    top: 50%;
-    transform: translateY(-50%);
+    top: var(--spacing-2);
     background: none;
     border: none;
     color: var(--color-text-secondary);
@@ -56,6 +63,19 @@
     font-size: var(--font-size-sm);
     padding: var(--spacing-1);
     line-height: 1;
+}
+
+.author-filter-box > button[type="submit"] {
+    flex-shrink: 0;
+}
+
+.author-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing-2);
+    margin-block: var(--spacing-2);
+    font-size: var(--font-size-sm);
 }
 
 .author-filter-clear:hover {

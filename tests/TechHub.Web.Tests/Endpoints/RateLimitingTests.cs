@@ -1,9 +1,15 @@
 using System.Net;
 using System.Text;
 using FluentAssertions;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Moq;
+using TechHub.Core.Models;
+using TechHub.Web.Services;
 
 namespace TechHub.Web.Tests.Endpoints;
 
@@ -214,6 +220,50 @@ public class RateLimitingTests(DevelopmentWebFixture development, ProductionWebF
         using var response = await otherClient.GetAsync("/all/authors/Test", TestContext.Current.CancellationToken);
 
         response.StatusCode.Should().NotBe(HttpStatusCode.TooManyRequests);
+    }
+
+    [Theory]
+    [InlineData("GET")]
+    [InlineData("HEAD")]
+    public async Task DottedAuthor_ExhaustedLimit_DoesNotLoadAuthors(string method)
+    {
+        var api = new Mock<ITechHubApiClient>();
+        api.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new AuthorSummary { Name = ".NET Team", ItemCount = 1 }]);
+        api.Setup(x => x.GetAuthorItemsAsync(It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CollectionItemsResponse([], 0));
+        api.Setup(x => x.GetFeatureTogglesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        await using var factory = new TechHubWebFactory("Production");
+        await using var configured = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddScoped(_ => api.Object)));
+        using var client = configured.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = new Uri("https://localhost")
+        });
+        configured.Services.GetRequiredService<SectionCache>().Initialize([
+            new Section("all", "All", "All content", "/all", "All",
+                [new Collection("authors", "Authors", "/all/authors", "Authors", "Authors")])
+        ]);
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.55");
+        using var knownRequest = new HttpRequestMessage(new HttpMethod(method), "/all/authors/.NET%20Team");
+        using var known = await client.SendAsync(knownRequest, TestContext.Current.CancellationToken);
+        using var unknownRequest = new HttpRequestMessage(new HttpMethod(method), "/all/authors/Missing.name");
+        using var unknown = await client.SendAsync(unknownRequest, TestContext.Current.CancellationToken);
+        known.StatusCode.Should().Be(HttpStatusCode.OK);
+        unknown.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        client.DefaultRequestHeaders.Remove("X-Forwarded-For");
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.54");
+        await GetRepeatedlyAsync(client, "/all/authors/Test", AuthorLimit);
+        configured.Services.GetRequiredService<AuthorCache>().Invalidate();
+        api.Invocations.Clear();
+
+        using var request = new HttpRequestMessage(new HttpMethod(method), "/all/authors/.NET%20Team");
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        api.Verify(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()), Times.Never);
+        response.StatusCode.Should().Be(HttpStatusCode.TooManyRequests, "response was {0}", response);
     }
 
     // ── Policy wiring ───────────────────────────────────────────────────────

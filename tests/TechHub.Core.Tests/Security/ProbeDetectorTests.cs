@@ -225,6 +225,7 @@ public class ProbeDetectorTests
     [InlineData("/css/base.css")]
     [InlineData("/favicon.ico")]
     [InlineData("/all/feed.xml")]
+    [InlineData("/all/authors/.NET Team")]
     // Null / empty treated as extension-less
     [InlineData(null)]
     [InlineData("")]
@@ -240,6 +241,7 @@ public class ProbeDetectorTests
     [InlineData("/secrets.json")]
     [InlineData("/random.xml")]
     [InlineData("/js/bundle.js.map")]
+    [InlineData("/all/authors/.NET Team/extra.php")]
     public void IsKnownStaticAssetOrExtensionless_ReturnsFalse_ForUnknownExtensionPaths(string path)
     {
         ProbeDetector.IsKnownStaticAssetOrExtensionless(path).Should().BeFalse();

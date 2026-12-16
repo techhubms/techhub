@@ -112,6 +112,7 @@ public class StaticFilesCacheMiddlewareTests
     [InlineData("/")]
     [InlineData("/ai")]
     [InlineData("/ai/videos/my-article")]
+    [InlineData("/all/authors/Some.abcdefghij.png")]
     public async Task InvokeAsync_PathWithoutExtension_LeavesCacheControlUntouched(string path)
     {
         // Arrange

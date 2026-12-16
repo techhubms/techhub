@@ -6,6 +6,8 @@
 @implements IDisposable
 
 @inject ITechHubApiClient ApiClient
+@inject AuthorCache AuthorCache
+@inject NavigationManager Navigation
 @inject PersistentComponentState ApplicationState
 @inherits PageComponentBase
 
@@ -24,28 +26,36 @@
             <MobileSidebarPanel Label="Authors" Icon="filter" HasActiveFilter="@(!string.IsNullOrWhiteSpace(authorFilter))">
                 <nav class="sidebar-section" aria-label="Authors">
                     <h2 class="sidebar-h2">Authors</h2>
-                    @if (authors != null && authors.Count > 0)
+                    @if ((authors?.Count ?? _restoredPage?.TotalCount ?? 0) > 0)
                     {
-                        <div class="author-filter-box">
-                            <input type="search"
-                                   class="author-filter-input"
-                                   placeholder="Filter authors..."
-                                   aria-label="Filter authors by name"
-                                   value="@authorFilter"
-                                   maxlength="100"
-                                   @oninput="HandleAuthorFilterInput" />
-                            @if (!string.IsNullOrWhiteSpace(authorFilter))
-                            {
-                                <button type="button"
-                                        class="author-filter-clear"
-                                        aria-label="Clear filter"
-                                        @onclick="ClearAuthorFilter">
-                                    <span aria-hidden="true">✕</span>
-                                </button>
-                            }
-                        </div>
+                        <form class="author-filter-box" method="get" action="@(new Uri(Navigation.Uri).AbsolutePath)">
+                            <div class="author-filter-input-wrapper">
+                                <input type="search"
+                                       class="author-filter-input"
+                                       name="authorSearch"
+                                       placeholder="Filter authors..."
+                                       aria-label="Filter authors by name"
+                                       value="@authorFilter"
+                                       maxlength="100"
+                                       @oninput="HandleAuthorFilterInput" />
+                                @if (!string.IsNullOrWhiteSpace(authorFilter))
+                                {
+                                    <button type="button"
+                                            class="author-filter-clear"
+                                            aria-label="Clear filter"
+                                            @onclick="ClearAuthorFilter">
+                                        <span aria-hidden="true">✕</span>
+                                    </button>
+                                }
+                            </div>
+                            <button type="submit" class="btn-secondary">Search</button>
+                        </form>
+                        @if (TotalPages > 1)
+                        {
+                            @AuthorPagination
+                        }
                         <ul class="sidebar-list author-sidebar-list">
-                            @foreach (var author in FilteredAuthors)
+                            @foreach (var author in VisibleAuthors)
                             {
                                 var isActive = HasAuthorSelected &&
                                     string.Equals(DecodedAuthorName, author.Name, StringComparison.OrdinalIgnoreCase);
@@ -59,7 +69,11 @@
                                 </li>
                             }
                         </ul>
-                        @if (FilteredAuthors.Count == 0 && !string.IsNullOrWhiteSpace(authorFilter))
+                        @if (TotalPages > 1)
+                        {
+                            @AuthorPagination
+                        }
+                        @if (VisibleAuthors.Count == 0 && !string.IsNullOrWhiteSpace(authorFilter))
                         {
                             <p class="author-filter-no-results">No authors match "@authorFilter"</p>
                         }
@@ -82,7 +96,7 @@
                     <p>Loading authors...</p>
                 </div>
             }
-            else if (authors != null && authors.Count > 0)
+            else if ((authors?.Count ?? _restoredPage?.TotalCount ?? 0) > 0)
             {
                 <div class="authors-select-prompt">
                     <p>Select an author from the sidebar to browse their content.</p>
@@ -106,20 +120,72 @@
     [Parameter]
     public string? AuthorName { get; set; }
 
+    [SupplyParameterFromQuery(Name = "authorSearch")]
+    public string? AuthorSearchQuery { get; set; }
+
+    [SupplyParameterFromQuery(Name = "authorPage")]
+    public string? AuthorPageQuery { get; set; }
+
+    private const int AuthorsPerPage = 50;
     private IReadOnlyList<AuthorSummary>? authors;
+    private IReadOnlyList<AuthorSummary> _filteredAuthors = [];
+    private AuthorPageSnapshot? _restoredPage;
     private bool isLoadingAuthors = true;
 
     private PersistingComponentStateSubscription _persistingSubscription;
 
     private string authorFilter = string.Empty;
+    private int? _requestedPage;
 
     private bool HasAuthorSelected => !string.IsNullOrEmpty(AuthorName);
     private string DecodedAuthorName => HasAuthorSelected ? Uri.UnescapeDataString(AuthorName!) : string.Empty;
 
-    private IReadOnlyList<AuthorSummary> FilteredAuthors =>
-        string.IsNullOrWhiteSpace(authorFilter)
-            ? authors ?? []
-            : (authors ?? []).Where(a => a.Name.Contains(authorFilter, StringComparison.OrdinalIgnoreCase)).ToList();
+    private RenderFragment AuthorPagination => @<nav class="author-pagination" aria-label="Author pages">
+        @if (CurrentPage > 1)
+        {
+            <a href="@GetPageUrl(CurrentPage - 1)" aria-label="Previous author page">Previous</a>
+        }
+        <span>Page @CurrentPage of @TotalPages</span>
+        @if (CurrentPage < TotalPages)
+        {
+            <a href="@GetPageUrl(CurrentPage + 1)" aria-label="Next author page">Next</a>
+        }
+    </nav>;
+
+    private int TotalPages => authors == null
+        ? _restoredPage?.TotalPages ?? 1
+        : Math.Max(1, (_filteredAuthors.Count + AuthorsPerPage - 1) / AuthorsPerPage);
+
+    private int CurrentPage
+    {
+        get
+        {
+            if (authors == null)
+            {
+                return _restoredPage?.Page ?? 1;
+            }
+
+            var requested = _requestedPage;
+            if (requested == null && HasAuthorSelected && string.IsNullOrWhiteSpace(authorFilter))
+            {
+                var selectedAuthor = DecodedAuthorName;
+                for (var index = 0; index < authors.Count; index++)
+                {
+                    if (string.Equals(authors[index].Name, selectedAuthor, StringComparison.OrdinalIgnoreCase))
+                    {
+                        requested = index / AuthorsPerPage + 1;
+                        break;
+                    }
+                }
+            }
+
+            return Math.Clamp(requested ?? 1, 1, TotalPages);
+        }
+    }
+
+    private IReadOnlyList<AuthorSummary> VisibleAuthors => authors == null
+        ? _restoredPage?.Authors ?? []
+        : _filteredAuthors.Skip((CurrentPage - 1) * AuthorsPerPage).Take(AuthorsPerPage).ToArray();
 
     private string PageTitleText => HasAuthorSelected
         ? $"Content by {DecodedAuthorName} - Tech Hub"
@@ -132,34 +198,70 @@
     private void HandleAuthorFilterInput(ChangeEventArgs e)
     {
         authorFilter = e.Value?.ToString() ?? string.Empty;
+        _requestedPage = 1;
+        UpdateFilteredAuthors();
     }
 
     private void ClearAuthorFilter()
     {
         authorFilter = string.Empty;
+        _requestedPage = 1;
+        UpdateFilteredAuthors();
     }
 
     protected override async Task OnInitializedAsync()
     {
         _persistingSubscription = ApplicationState.RegisterOnPersisting(PersistState);
+        authorFilter = AuthorSearchQuery ?? string.Empty;
 
-        if (ApplicationState.TryTakeFromJson<IReadOnlyList<AuthorSummary>>("authors", out var restoredAuthors) && restoredAuthors != null)
+        if (ApplicationState.TryTakeFromJson<AuthorPageSnapshot>("authors-page", out var restoredPage) && restoredPage != null)
         {
-            authors = restoredAuthors;
+            _restoredPage = restoredPage;
             isLoadingAuthors = false;
         }
-        else
-        {
-            authors = await ApiClient.GetAuthorsAsync() ?? [];
-            isLoadingAuthors = false;
-        }
+
+        authors = await AuthorCache.GetAsync(ApiClient);
+        UpdateFilteredAuthors();
+        _restoredPage = null;
+        isLoadingAuthors = false;
+    }
+
+    protected override void OnParametersSet()
+    {
+        authorFilter = AuthorSearchQuery ?? string.Empty;
+        _requestedPage = int.TryParse(AuthorPageQuery, out var pageNumber) && pageNumber > 0
+            ? pageNumber
+            : null;
+        UpdateFilteredAuthors();
+    }
+
+    private void UpdateFilteredAuthors()
+    {
+        _filteredAuthors = string.IsNullOrWhiteSpace(authorFilter)
+            ? authors ?? []
+            : (authors ?? []).Where(a => a.Name.Contains(authorFilter, StringComparison.OrdinalIgnoreCase)).ToArray();
     }
 
     private Task PersistState()
     {
-        ApplicationState.PersistAsJson("authors", authors ?? Array.Empty<AuthorSummary>());
+        if (authors != null)
+        {
+            ApplicationState.PersistAsJson("authors-page",
+                new AuthorPageSnapshot(VisibleAuthors, CurrentPage, TotalPages, authors.Count));
+        }
+
         return Task.CompletedTask;
     }
+
+    private string GetPageUrl(int pageNumber) => Navigation.GetUriWithQueryParameters(
+        new Dictionary<string, object?>
+        {
+            ["authorPage"] = pageNumber,
+            ["authorSearch"] = string.IsNullOrWhiteSpace(authorFilter) ? null : authorFilter
+        });
+
+    private sealed record AuthorPageSnapshot(
+        IReadOnlyList<AuthorSummary> Authors, int Page, int TotalPages, int TotalCount);
 
     private IReadOnlyList<SeoMetaTags.BreadcrumbItem> GetBreadcrumbs()
     {

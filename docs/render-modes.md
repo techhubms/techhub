@@ -151,7 +151,7 @@ public void Dispose()
 | `ContentItemsGrid.razor` | Built by `GetStateKey()` from section, collection and active filters (tags, search, dates, author, types, exact match) | Grid items |
 | `SidebarTagCloud` | Built by `GetPersistedStateKey()` | Tag cloud data (only when loaded from the API) |
 | `HeroBanner` | `hero-banner-state` | Banner data, collapse state, card hash |
-| `Authors.razor` | `authors` | Author list |
+| `Authors.razor` | `authors-page` | Current author page and pagination metadata |
 | `DXSpace.razor` | `dxspace-data` | Section + page data |
 | `GitHubCopilotFeatures.razor` | `copilot-features-data` | Page data + features with content |
 | `GitHubCopilotGettingStarted.razor` | `copilot-getting-started-data` | Page data |
