@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using TechHub.Core.Security;
+using TechHub.Web.Services;
 
 namespace TechHub.Web.Middleware;
 
@@ -8,7 +9,8 @@ namespace TechHub.Web.Middleware;
 ///
 /// 1. **File-extension requests** — any URL with a file extension is checked against a
 ///    whitelist of known static asset patterns (js/, css/, images/, /_framework/, etc.).
-///    Requests that don't match are rejected with 404 immediately, before Blazor sees them.
+///    Requests that don't match are rejected with 404 immediately, before Blazor sees them,
+///    except dotted author names found in the cached author list.
 ///    This covers both scanner probes (.php, .env, .bak) and mis-routed legitimate assets
 ///    such as /devops/js/mobile-nav.abc.js (which is not under a served path).
 ///
@@ -44,12 +46,14 @@ public partial class InvalidRouteSegmentMiddleware
 
         if (!string.IsNullOrEmpty(path) && path != "/")
         {
-            // File-extension requests are never Blazor routes.
-            // Allow only known static asset patterns (js/, css/, images/, /_framework/, etc.);
-            // everything else with a file extension is not served by this site → 404.
+            // Dotted author names are routes, not file extensions. Only existing authors
+            // bypass the file-probe filter so arbitrary file probes remain rejected.
             if (PathHasFileExtension(path))
             {
-                if (!ProbeDetector.IsKnownStaticAssetPath(path))
+                var allowed = ProbeDetector.IsAuthorDetailPath(path)
+                    ? await IsKnownDottedAuthorAsync(context, path)
+                    : ProbeDetector.IsKnownStaticAssetPath(path);
+                if (!allowed)
                 {
                     context.Response.StatusCode = StatusCodes.Status404NotFound;
                     return;
@@ -105,6 +109,20 @@ public partial class InvalidRouteSegmentMiddleware
     /// </summary>
     internal static bool IsProbeRequest(string path)
         => ProbeDetector.IsProbeRequest(path);
+
+    private static async Task<bool> IsKnownDottedAuthorAsync(HttpContext context, string path)
+    {
+        if (!ProbeDetector.IsAuthorDetailPath(path) || IsProbeRequest(path))
+        {
+            return false;
+        }
+
+        var name = Uri.UnescapeDataString(path[(path.LastIndexOf('/', StringComparison.Ordinal) + 1)..]);
+        var cache = context.RequestServices.GetRequiredService<AuthorCache>();
+        var apiClient = context.RequestServices.GetRequiredService<ITechHubApiClient>();
+        var authors = await cache.GetAsync(apiClient, context.RequestAborted);
+        return authors.Any(author => string.Equals(author.Name, name, StringComparison.OrdinalIgnoreCase));
+    }
 
     private static bool PathHasFileExtension(string path)
     {

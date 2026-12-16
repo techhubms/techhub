@@ -144,9 +144,20 @@ public static partial class ProbeDetector
         return false;
     }
 
+    /// <summary>Returns whether a path has the shape of an author-detail route.</summary>
+    public static bool IsAuthorDetailPath(string? path)
+    {
+        const string Prefix = "/all/authors/";
+        return path != null
+            && path.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase)
+            && path.Length > Prefix.Length
+            && !path.AsSpan(Prefix.Length).Contains('/');
+    }
+
     /// <summary>
     /// Returns <see langword="true"/> if <paramref name="path"/> is either extension-less
-    /// (may be a valid Blazor route — let routing decide) or is a known static asset path.
+    /// (may be a valid Blazor route — let routing decide), resembles an author-detail
+    /// route, or is a known static asset path.
     /// Returns <see langword="false"/> for file-extension requests that are not served by
     /// this site, so callers can suppress telemetry or return 404 immediately.
     /// </summary>
@@ -160,8 +171,8 @@ public static partial class ProbeDetector
         var lastSlash = path.LastIndexOf('/', StringComparison.Ordinal);
         var lastSegment = path.AsSpan()[(lastSlash + 1)..];
 
-        // No dot in the last segment → no file extension → could be a Blazor route.
-        if (!lastSegment.Contains('.'))
+        // Author names can contain dots; the request filter validates them against the author list.
+        if (!lastSegment.Contains('.') || IsAuthorDetailPath(path))
         {
             return true;
         }

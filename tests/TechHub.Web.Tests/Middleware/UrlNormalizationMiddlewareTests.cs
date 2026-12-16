@@ -26,6 +26,19 @@ namespace TechHub.Web.Tests.Middleware;
 /// </summary>
 public class UrlNormalizationMiddlewareTests
 {
+    [Theory]
+    [InlineData("/all/authors/Some.Name.html")]
+    [InlineData("/all/authors/2026-01-12-Author")]
+    public async Task AuthorName_IsNotNormalizedLikeAContentSlug(string path)
+    {
+        var (middleware, context, nextCalled) = CreateMiddleware(path: path);
+
+        await middleware.InvokeAsync(context);
+
+        nextCalled().Should().BeTrue();
+        context.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
+    }
+
     // ── HTML extension stripping ────────────────────────────────────────────
 
     [Theory]

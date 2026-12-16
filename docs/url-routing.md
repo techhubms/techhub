@@ -64,7 +64,7 @@ Special pages sit outside this structure: `/`, `/about`, `/mcp`, `/newsletter/*`
 | URL normalization | `src/TechHub.Web/Middleware/UrlNormalizationMiddleware.cs` | Strips .html, date prefixes, trailing slash, renames, legacy slugs |
 | Static file cache | `src/TechHub.Web/Middleware/StaticFilesCacheMiddleware.cs` | Sets Cache-Control headers for all static responses |
 | Request filter | `src/TechHub.Web/Middleware/InvalidRouteSegmentMiddleware.cs` | Rejects probes, unknown extensions, invalid first segments |
-| HEAD handling | `src/TechHub.Web/Middleware/HeadRequestMiddleware.cs` | Answers extension-less HEAD requests directly, rewrites other HEAD requests to GET |
+| HEAD handling | `src/TechHub.Web/Middleware/HeadRequestMiddleware.cs` | Answers page HEAD requests directly, rewrites other HEAD requests to GET |
 | Probe detector | `src/TechHub.Core/Security/ProbeDetector.cs` | Shared probe/asset logic used by both middleware and OTel filter |
 | Admin token check | `src/TechHub.Web/Middleware/AdminTokenValidationMiddleware.cs` | Re-challenges authenticated users with empty MSAL cache |
 | Pipeline registration | `src/TechHub.Web/Program.cs` | Registers all middleware in order |
@@ -90,7 +90,7 @@ Every HTTP request passes through these stages in order. A stage that produces a
 | 4a | Static file cache | `StaticFilesCacheMiddleware` | Registers `OnStarting` callback for Cache-Control |
 | 4b | Static files | `UseStaticFiles` | Serves `wwwroot/` files, short-circuits |
 | 5 | Request filter | `InvalidRouteSegmentMiddleware` | **404** for probes, unknown extensions, invalid segments |
-| 6 | HEAD handling | `HeadRequestMiddleware` | Extension-less HEAD: **200** `text/html` (or **404** for an invalid segment) without running Blazor. Other HEAD requests are rewritten to GET with the body suppressed |
+| 6 | HEAD handling | `HeadRequestMiddleware` | Extension-less pages and validated dotted author pages: **200** `text/html` (or **404** for an invalid segment) without running Blazor. Other HEAD requests are rewritten to GET with the body suppressed |
 | 7a | Routing | `UseRouting` | Endpoint selection |
 | 7b | Auth | `UseAuthentication` + `UseAuthorization` | Cookie/OIDC authentication |
 | 7c | Rate limiter | `UseRateLimiter` | 429 if over limit |
@@ -127,7 +127,7 @@ flowchart TD
     FILTER -->|Probe pattern| F404B[404]
     FILTER -->|Invalid first segment| F404C[404]
     FILTER -->|Passes| HEAD{HEAD request?}
-    HEAD -->|Extension-less| HEAD200[200 or 404\nwithout Blazor]
+    HEAD -->|Extension-less or validated dotted author| HEAD200[200 or 404\nwithout Blazor]
     HEAD -->|Has file extension or endpoint| REWRITE[Rewrite to GET\nSuppress body]
     HEAD -->|No| ROUTING[UseRouting\nEndpoint selection]
     REWRITE --> ROUTING
@@ -151,7 +151,7 @@ The combined filter (defined in `ServiceDefaults`) checks all of:
 ```text
 !IsHealthProbeRequest(path)                         -- /health and /alive (App Service health checks)
 && !ProbeDetector.IsProbeRequest(path)              -- wp-admin, actuator, .env, etc.
-&& ProbeDetector.IsKnownStaticAssetOrExtensionless  -- rejects unknown-extension paths
+&& ProbeDetector.IsKnownStaticAssetOrExtensionless  -- rejects unknown-extension paths except possible author routes
 && additionalTraceFilter(httpContext)               -- service-specific rules (Web only)
 ```
 
@@ -276,6 +276,8 @@ All host comparisons are case-insensitive. Redirect URLs always use lowercase. T
 - Strip `.html` suffix (case-insensitive)
 - Strip `YYYY-MM-DD-` date prefix
 
+The author-name segment of `/all/authors/{authorName}` is left unchanged: these are names, not legacy content slugs.
+
 **4. Section rename** - after normalization, the first segment is checked against `_renamedSections`. Current renames:
 
 | Old name | New name |
@@ -333,7 +335,7 @@ The ordering matters: `UseStaticFiles` runs before the request filter, `MapStati
 
 `StaticFilesCacheMiddleware` is placed before `UseStaticFiles` in the pipeline, but it does not serve files itself. Instead, it registers an `OnStarting` callback that fires just before any response's headers are sent. Because `OnStarting` callbacks run in LIFO order, a callback registered early runs after callbacks registered later - this gives `StaticFilesCacheMiddleware` the final word over both `UseStaticFiles` and `MapStaticAssets`.
 
-The callback only runs for `200 OK` responses with a file extension in the path:
+The callback only runs for `200 OK` responses with a file extension in the path, excluding author-detail routes:
 
 | Asset type | Detection | `Cache-Control` |
 |------------|-----------|-----------------|
@@ -352,7 +354,7 @@ The middleware runs after `UseStaticFiles`, so any path that `UseStaticFiles` se
 
 ### File-Extension Check
 
-Every path whose last segment contains a dot is checked against `ProbeDetector.IsKnownStaticAssetPath`. This is an allowlist, not a blocklist.
+Paths whose last segment contains a dot are checked against `ProbeDetector.IsKnownStaticAssetPath`. This is an allowlist, not a blocklist. Author-detail routes are the exception: a dotted name passes only if it matches an author in the shared author cache; unknown file probes remain rejected.
 
 ```text
 /js/app.abc123.js        → starts with /js/, extension .js       → PASS
@@ -411,10 +413,11 @@ Anything that fails - a segment starting with a digit, containing a dot, percent
 
 ## Phase 6 - HEAD Request Handling
 
-`HeadRequestMiddleware` runs immediately before `UseRouting()` and treats HEAD requests in two ways:
+`HeadRequestMiddleware` runs immediately before `UseRouting()` and treats HEAD requests as follows:
 
 - **Extension-less paths** (Blazor page routes): answered immediately with `200 OK` and `Content-Type: text/html`, without running Blazor. Rendering a page triggers an API call, and bots and crawlers often disconnect when the API is slow, which showed up as 499 errors. HEAD only needs headers. Every path segment must pass `RouteParameterValidator.IsValidSlug`, otherwise the response is **404**. The response is therefore a deliberate shortcut and does not always mirror what GET would return (GET can still 404 after section validation).
 - **Paths with a file extension and explicit endpoints**: the method is rewritten from `HEAD` to `GET` and the response body is replaced by `Stream.Null`, so static assets and `MapGet` endpoints return correct headers without a body. The excluded endpoints (`/version`, `/health`, `/alive`, `/signin-oidc`, `/admin/logout`, `/_blazor/*`, `/MicrosoftIdentity/*`) also take this path because they are not page routes.
+- **Dotted author names**: after the request filter confirms the author exists, HEAD returns `200 OK` without rendering the page.
 
 `MapRazorComponents` and `MapGet` only register GET endpoints, so without the rewrite HEAD requests to them would get 405. An explicit `UseRouting()` call sits after this middleware so endpoint selection sees `GET` rather than `HEAD`. Without it, WebApplication would insert routing before all user middleware and return 405 for HEAD.
 
@@ -502,7 +505,7 @@ ProbeDetector
 │     ├── _knownRootFiles (exact match)
 │     └── /feed.xml suffix check
 └── IsKnownStaticAssetOrExtensionless -- used by: OTel filter
-      ├── no dot in last segment → true (extension-less path, could be Blazor route)
+      ├── no dot in last segment or possible author route → true
       └── else → IsKnownStaticAssetPath
 ```
 
@@ -518,7 +521,7 @@ The telemetry filter and `InvalidRouteSegmentMiddleware` share `ProbeDetector` b
 | What it does | Suppresses span creation | Returns 404 |
 | Health probes | Suppressed | Not filtered (pass through to Aspire endpoints) |
 | Probe paths | Suppressed via `IsProbeRequest` | 404 via `IsProbeRequest` |
-| Unknown file extensions | Suppressed via `IsKnownStaticAssetOrExtensionless` | 404 via `IsKnownStaticAssetPath` |
+| Unknown file extensions | Suppressed via `IsKnownStaticAssetOrExtensionless`, except possible author routes | 404 via `IsKnownStaticAssetPath`, unless a dotted author exists |
 | Extension-less paths | Always traced (could be valid Blazor route) | Validated by segment regex |
 | Bot requests | Suppressed (`IsBotRequest` in `WebTelemetryFilters`) | Not filtered (pass to Blazor) |
 | `/api/...` on web host | Suppressed (`IsApiProbeRequest`) | Not filtered |

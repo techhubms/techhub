@@ -1,3 +1,4 @@
+using TechHub.Core.Security;
 using TechHub.Core.Validation;
 
 namespace TechHub.Web.Middleware;
@@ -78,6 +79,14 @@ public class HeadRequestMiddleware
         var lastSlash = path.LastIndexOf('/', StringComparison.Ordinal);
         var lastSegment = path.AsSpan()[(lastSlash + 1)..];
         var isExtensionless = !lastSegment.Contains('.');
+
+        // The preceding request filter only lets existing dotted authors reach this branch.
+        if (!isExtensionless && ProbeDetector.IsAuthorDetailPath(path))
+        {
+            context.Response.StatusCode = StatusCodes.Status200OK;
+            context.Response.ContentType = "text/html; charset=utf-8";
+            return;
+        }
 
         if (isExtensionless && !IsShortCircuitExcluded(context.Request.Path))
         {

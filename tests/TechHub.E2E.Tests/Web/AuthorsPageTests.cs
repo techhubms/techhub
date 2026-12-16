@@ -6,7 +6,94 @@ namespace TechHub.E2E.Tests.Web;
 
 public class AuthorsPageTests : PlaywrightTestBase
 {
-    public AuthorsPageTests(PlaywrightCollectionFixture fixture) : base(fixture) { }
+    private readonly PlaywrightCollectionFixture _fixture;
+
+    public AuthorsPageTests(PlaywrightCollectionFixture fixture) : base(fixture)
+    {
+        _fixture = fixture;
+    }
+
+    [Fact]
+    public async Task AuthorsPage_WithoutJavaScript_CanBrowseAndSearchLaterAuthors()
+    {
+        var browser = _fixture.Browser ?? throw new InvalidOperationException("Browser not initialized");
+        await using var context = await browser.NewContextAsync(new BrowserNewContextOptions
+        {
+            JavaScriptEnabled = false,
+            IgnoreHTTPSErrors = true,
+            TimezoneId = "Europe/Brussels",
+            ViewportSize = new ViewportSize { Width = 1920, Height = 1080 }
+        });
+        await RateLimitGuard.ApplyAsync(context);
+        var page = await context.NewPageAsync();
+
+        var response = await page.GotoAsync($"{BlazorHelpers.BaseUrl}/all/authors");
+        response.Should().NotBeNull();
+        var html = await response!.BodyAsync();
+        html.Length.Should().BeLessThan(250_000, "the rendered page and persisted state should remain bounded");
+        var authorLinks = page.Locator(".author-sidebar-link");
+        await Assertions.Expect(authorLinks).ToHaveCountAsync(50);
+        var pagination = page.Locator(".author-pagination");
+        await Assertions.Expect(pagination).ToHaveCountAsync(2);
+        await pagination.First.GetByRole(AriaRole.Link, new() { Name = "Next author page" }).ClickAsync();
+        await Assertions.Expect(pagination.First).ToContainTextAsync("Page 2");
+        await Assertions.Expect(pagination.Last).ToContainTextAsync("Page 2");
+        var authorName = await authorLinks.First.GetAttributeAsync("aria-label");
+        authorName.Should().NotBeNull();
+        var name = authorName![..authorName.LastIndexOf(" - ", StringComparison.Ordinal)];
+
+        await page.GetByRole(AriaRole.Searchbox, new() { Name = "Filter authors by name" }).FillAsync(name);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Search", Exact = true }).ClickAsync();
+
+        var match = page.GetByRole(AriaRole.Link, new() { Name = authorName, Exact = true });
+        await Assertions.Expect(match).ToBeVisibleAsync();
+        await match.ClickAsync();
+        await Assertions.Expect(page.Locator(".author-sidebar-link.active")).ToContainTextAsync(name);
+    }
+
+    [Fact]
+    public async Task AuthorsPage_NextPage_NavigatesToDifferentAuthors()
+    {
+        await Page.GotoRelativeAsync("/all/authors");
+        var authorLinks = Page.Locator(".author-sidebar-link");
+        await Assertions.Expect(authorLinks).ToHaveCountAsync(50);
+        var firstAuthor = await authorLinks.First.TextContentAsync();
+        var pagination = Page.Locator(".author-pagination");
+
+        await pagination.Last.GetByRole(AriaRole.Link, new() { Name = "Next author page" }).ClickAndExpectAsync(async () =>
+            await Assertions.Expect(pagination.First).ToContainTextAsync("Page 2"));
+
+        var nextFirstAuthor = await authorLinks.First.TextContentAsync();
+        nextFirstAuthor.Should().NotBe(firstAuthor);
+        await pagination.First.GetByRole(AriaRole.Link, new() { Name = "Previous author page" }).ClickAndExpectAsync(async () =>
+            await Assertions.Expect(pagination.Last).ToContainTextAsync("Page 1"));
+    }
+
+    [Fact]
+    public async Task AuthorsPage_SearchButton_IsBesideInput()
+    {
+        await Page.GotoRelativeAsync("/all/authors");
+        var input = await Page.Locator(".author-filter-input").BoundingBoxAsync();
+        var button = await Page.Locator(".author-filter-box button[type='submit']").BoundingBoxAsync();
+
+        input.Should().NotBeNull();
+        button.Should().NotBeNull();
+        (input!.X + input.Width).Should().BeLessThanOrEqualTo(button!.X);
+        input.Y.Should().BeLessThan(button.Y + button.Height);
+        button.Y.Should().BeLessThan(input.Y + input.Height);
+    }
+
+    [Fact]
+    public async Task AuthorsPage_AuthorNameWithDot_LoadsDirectly()
+    {
+        var response = await Page.GotoAsync($"{BlazorHelpers.BaseUrl}/all/authors/.NET%20Team");
+
+        response.Should().NotBeNull();
+        response!.Status.Should().Be(200);
+        await Assertions.Expect(Page.GetByRole(AriaRole.Heading, new() { Name = "Content by .NET Team" }))
+            .ToBeVisibleAsync();
+        await Assertions.Expect(Page.Locator(".author-sidebar-link.active")).ToContainTextAsync(".NET Team");
+    }
 
     [Fact]
     public async Task AuthorsPage_ShouldLoad_WithSidebarLayout()

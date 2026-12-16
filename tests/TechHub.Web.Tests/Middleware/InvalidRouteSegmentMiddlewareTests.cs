@@ -1,6 +1,10 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
+using TechHub.Core.Models;
 using TechHub.Web.Middleware;
+using TechHub.Web.Services;
 
 namespace TechHub.Web.Tests.Middleware;
 
@@ -177,6 +181,33 @@ public class InvalidRouteSegmentMiddlewareTests
 
         // Assert
         nextCalled().Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("/all/authors/.NET Team", true)]
+    [InlineData("/all/authors/Unknown.php", false)]
+    [InlineData("/all/authors/.env", false)]
+    [InlineData("/all/authors/feed.xml", false)]
+    [InlineData("/all/authors/.NET Team/extra.php", false)]
+    public async Task DottedAuthorPath_OnlyKnownAuthorsPassThrough(string path, bool expected)
+    {
+        var api = new Mock<ITechHubApiClient>();
+        api.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new AuthorSummary { Name = ".NET Team", ItemCount = 1 }]);
+        var services = new ServiceCollection()
+            .AddSingleton(api.Object)
+            .AddSingleton(new AuthorCache(TimeProvider.System));
+        using var provider = services.BuildServiceProvider();
+        var (middleware, context, nextCalled) = CreateMiddleware(path);
+        context.RequestServices = provider;
+
+        await middleware.InvokeAsync(context);
+
+        nextCalled().Should().Be(expected);
+        if (!expected)
+        {
+            context.Response.StatusCode.Should().Be(StatusCodes.Status404NotFound);
+        }
     }
 
     private static (InvalidRouteSegmentMiddleware middleware, HttpContext context, Func<bool> nextCalled) CreateMiddleware(

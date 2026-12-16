@@ -29,6 +29,7 @@ public class HeadRequestMiddlewareTests
     [InlineData("/ai")]
     [InlineData("/ai/videos/my-article-slug")]
     [InlineData("/all/authors/john-doe")]
+    [InlineData("/all/authors/.NET Team")]
     [InlineData("/about")]
     [InlineData("/admin/login")]
     [InlineData("/news/2024/some-post")]

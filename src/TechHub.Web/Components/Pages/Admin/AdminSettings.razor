@@ -8,6 +8,7 @@
 @inject ITechHubApiClient Api
 @inject SectionCache SectionCache
 @inject HeroBannerCache HeroBannerCache
+@inject AuthorCache AuthorCache
 @inject PersistentComponentState ApplicationState
 @inject ILogger<AdminSettings> Logger
 @inherits PageComponentBase
@@ -110,7 +111,7 @@
     <div class="admin-page-header" style="margin-top: var(--spacing-6);">
         <div>
             <h2 class="admin-page-title">Cache Management</h2>
-            <p class="admin-page-subtitle">Invalidate all server-side caches (API content cache, web section cache, and hero banner cache)</p>
+            <p class="admin-page-subtitle">Invalidate all server-side caches (API content cache, web section, author, and hero banner caches)</p>
         </div>
         <div class="admin-actions">
             <button id="invalidate-caches" class="btn-secondary"
@@ -245,6 +246,7 @@
         {
             // Invalidate API-side content cache
             await Api.InvalidateCachesAsync();
+            AuthorCache.Invalidate();
 
             // Refresh the web-side section cache
             var sections = await Api.GetAllSectionsAsync();

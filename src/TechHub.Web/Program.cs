@@ -171,6 +171,7 @@ builder.Services.AddHealthChecks()
 
 // Hero banner cache for immediate rendering without per-request API calls
 builder.Services.AddSingleton<HeroBannerCache>();
+builder.Services.AddSingleton<AuthorCache>();
 
 // Background service to periodically refresh the HeroBannerCache from the API
 builder.Services.AddHostedService<HeroBannerCacheRefreshService>();

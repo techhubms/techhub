@@ -1,3 +1,5 @@
+using TechHub.Core.Security;
+
 namespace TechHub.Web.Middleware;
 
 /// <summary>
@@ -41,7 +43,7 @@ public class StaticFilesCacheMiddleware
         var extension = Path.GetExtension(path);
 
         // Only process requests that look like static files
-        if (!string.IsNullOrEmpty(extension))
+        if (!string.IsNullOrEmpty(extension) && !ProbeDetector.IsAuthorDetailPath(path))
         {
             // Register callback to set cache headers AFTER the response is prepared
             // OnStarting callbacks run in reverse order, so registering first means running last
