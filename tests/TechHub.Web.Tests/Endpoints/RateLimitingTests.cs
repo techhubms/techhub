@@ -266,6 +266,71 @@ public class RateLimitingTests(DevelopmentWebFixture development, ProductionWebF
         response.StatusCode.Should().Be(HttpStatusCode.TooManyRequests, "response was {0}", response);
     }
 
+    // ── Author page concurrency ─────────────────────────────────────────────
+
+    [Fact]
+    public async Task AuthorPages_OverConcurrencyLimit_AreShedWithServiceUnavailableUntilSlotsFree()
+    {
+        // Arrange: the author list request blocks, so every admitted author page render stays in flight.
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var factory = new TechHubWebFactory("Production", async (request, ct) =>
+        {
+            if (request.RequestUri?.AbsolutePath == "/api/authors")
+            {
+                await gate.Task.WaitAsync(ct);
+            }
+        });
+        factory.SetConfig("RateLimiting:AuthorPageConcurrency", "2");
+        factory.SetConfig("RateLimiting:AuthorPageQueue", "1");
+        var clients = Enumerable.Range(1, 5).Select(i => CreateClient(factory, $"203.0.113.{100 + i}")).ToList();
+
+        // Without a valid section the layout answers 404 before the author page renders and reaches the blocked call.
+        factory.Services.GetRequiredService<SectionCache>().Initialize([
+            new Section("all", "All", "All content", "/all", "All",
+                [new Collection("authors", "Authors", "/all/authors", "Authors", "Authors")])
+        ]);
+        try
+        {
+            // Act: five different IPs ask for an author page at once; two renders run, one waits, two are shed.
+            var requests = clients
+                .Select(client => client.GetAsync("/all/authors/Test", TestContext.Current.CancellationToken))
+                .ToList();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            while (requests.Count(r => r.IsCompleted) < 2)
+            {
+                await Task.Delay(20, timeout.Token);
+            }
+
+            using var otherPage = await clients[0].GetAsync("/about", TestContext.Current.CancellationToken);
+            var shed = requests.Where(r => r.IsCompleted).Select(r => r.Result).ToList();
+            gate.SetResult();
+            var finished = await Task.WhenAll(requests);
+
+            // Assert
+            shed.Should().HaveCount(2).And.OnlyContain(r => r.StatusCode == HttpStatusCode.ServiceUnavailable);
+            shed.Should().OnlyContain(r => r.Headers.RetryAfter != null);
+            finished.Count(r => r.StatusCode == HttpStatusCode.ServiceUnavailable).Should().Be(2, "the admitted and queued renders are not shed");
+            otherPage.StatusCode.Should().NotBe(HttpStatusCode.ServiceUnavailable, "only author pages are limited");
+        }
+        finally
+        {
+            gate.TrySetResult();
+            clients.ForEach(c => c.Dispose());
+        }
+    }
+
+    private static HttpClient CreateClient(TechHubWebFactory factory, string forwardedFor)
+    {
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = new Uri("https://localhost")
+        });
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", forwardedFor);
+        return client;
+    }
+
     // ── Policy wiring ───────────────────────────────────────────────────────
 
     [Fact]

@@ -103,7 +103,7 @@ The AI completion alert counts Standard-tier 429s, exhausted Flex requests witho
 
 ## Memory Diagnostics
 
-Both sites report what their memory is made of, so a spike in the plan's memory can be traced to an app and a cause.
+Both sites report what their memory is made of, so a spike in the plan's memory can be traced to an app and a cause. Both run with workstation GC (`ServerGarbageCollector` is `false` in the project files) next to the heap hard limit and `DOTNET_GCConserveMemory`, because server GC keeps a heap per core and the two sites share a 2 vCPU plan.
 
 | Metric | Meaning |
 |--------|---------|

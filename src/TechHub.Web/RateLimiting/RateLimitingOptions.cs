@@ -12,4 +12,13 @@ internal sealed class RateLimitingOptions
     /// would otherwise queue behind the limiter. Empty (the default) disables the bypass.
     /// </summary>
     public string E2EBypassToken { get; init; } = string.Empty;
+
+    /// <summary>
+    /// How many author pages may render at the same time across all clients. A distributed crawl spreads its requests
+    /// over many IPs, so the per-IP limit never triggers while the renders add up in memory.
+    /// </summary>
+    public int AuthorPageConcurrency { get; init; } = 4;
+
+    /// <summary>How many author page requests wait for a free slot before further ones are answered with 503.</summary>
+    public int AuthorPageQueue { get; init; } = 16;
 }

@@ -5,6 +5,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UserSecretsId>techhub-api</UserSecretsId>
+    <!-- Server GC keeps a heap per core and large allocation budgets. Both sites share a 2 vCPU plan and a heap hard limit, so workstation GC keeps the footprint smaller. -->
+    <ServerGarbageCollector>false</ServerGarbageCollector>
   </PropertyGroup>
 
   <ItemGroup>
