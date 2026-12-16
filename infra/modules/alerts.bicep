@@ -2,7 +2,7 @@
 // - App Insights: elevated exception rate + failed request count
 // - Postgres Flexible Server: CPU saturation + connection count
 // - App Service Plan: memory saturation
-// - AI Foundry (Cognitive Services account): client errors (429/5xx)
+// - AI Foundry: actionable rate limits and server errors
 //
 // All alerts notify the shared action group.
 
@@ -247,7 +247,7 @@ resource appServicePlanMemoryAlert 'Microsoft.Insights/metricAlerts@2018-03-01' 
   }
 }
 
-// --- AI Foundry: client errors (429 / 5xx) ---
+// Disable the previous metric alert in incremental deployments: it counted expected Flex 429s.
 resource openAiErrorsAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = {
   name: 'alert-${environmentName}-openai-errors'
   location: 'global'
@@ -255,7 +255,7 @@ resource openAiErrorsAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = {
   properties: {
     description: 'Fires when AI Foundry client errors exceed 10 in 15 minutes (rate limits / failures).'
     severity: severityMedium
-    enabled: true
+    enabled: false
     scopes: [openAiAccountId]
     evaluationFrequency: 'PT5M'
     windowSize: 'PT15M'
@@ -281,6 +281,40 @@ resource openAiErrorsAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = {
   }
 }
 
+// Flex 429s are expected capacity probes. Alert on Standard 429s, exhausted Flex requests
+// without a fallback, and AI server errors instead.
+resource openAiActionableErrorsAlert 'Microsoft.Insights/scheduledQueryRules@2023-03-15-preview' = {
+  name: 'alert-${environmentName}-openai-actionable-errors'
+  location: location
+  tags: tags
+  properties: {
+    displayName: 'AI completion failures (${environmentName})'
+    description: 'Fires when Standard rate limits, exhausted Flex requests without fallback, or AI server errors exceed 10 in 15 minutes.'
+    severity: severityMedium
+    enabled: true
+    evaluationFrequency: 'PT5M'
+    windowSize: 'PT15M'
+    scopes: [appInsightsId]
+    criteria: {
+      allOf: [
+        {
+          query: 'traces\n| where message startswith \'AI completion unavailable:\' or message startswith \'AI API returned 5\''
+          timeAggregation: 'Count'
+          operator: 'GreaterThan'
+          threshold: 10
+          failingPeriods: {
+            numberOfEvaluationPeriods: 1
+            minFailingPeriodsToAlert: 1
+          }
+        }
+      ]
+    }
+    actions: {
+      actionGroups: [actionGroupId]
+    }
+  }
+}
+
 output alertIds string[] = [
   failedRequestsAlert.id
   appServiceCrashAlert.id
@@ -288,4 +322,5 @@ output alertIds string[] = [
   postgresCpuAlert.id
   postgresConnAlert.id
   openAiErrorsAlert.id
+  openAiActionableErrorsAlert.id
 ]

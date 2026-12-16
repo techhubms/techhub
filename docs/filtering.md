@@ -49,6 +49,7 @@ This enables auto-complete-style search behavior where users don't need to type 
 - **Compound word expansion**: known compounds like "vscode" expand to also match "code" (terms shorter than 3 characters are dropped from expansions)
 - **Typo correction**: see [Typo Correction](#typo-correction)
 - Results are ordered by **relevance first** (ts_rank), then by date (newest first)
+- A query with no usable terms (for example `C#` or `!`) is ignored; the other filters still apply.
 
 ### Typo Correction
 

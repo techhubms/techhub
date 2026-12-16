@@ -990,6 +990,25 @@ public class ContentEndpointsTests : IClassFixture<TechHubIntegrationTestApiFact
 
     #region Text Search Filter Tests
 
+    [Theory]
+    [InlineData("C%23", "")]
+    [InlineData("%21", "&tags=AI")]
+    public async Task GetCollectionItems_QueryWithoutUsableTerms_MatchesUnfilteredRequest(string query, string tags)
+    {
+        var baseline = await _client.GetFromJsonAsync<CollectionItemsResponse>(
+            $"/api/sections/all/collections/all/items?lastDays=0{tags}",
+            TestContext.Current.CancellationToken);
+
+        var response = await _client.GetAsync(
+            $"/api/sections/all/collections/all/items?lastDays=0&q={query}{tags}",
+            TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var result = await response.Content.ReadFromJsonAsync<CollectionItemsResponse>(TestContext.Current.CancellationToken);
+        result!.TotalCount.Should().Be(baseline!.TotalCount);
+        result.Items.Select(item => item.Slug).Should().Equal(baseline.Items.Select(item => item.Slug));
+    }
+
     [Fact]
     public async Task GetCollectionTags_WithSearchQuery_FiltersTagsBySearchResults()
     {
