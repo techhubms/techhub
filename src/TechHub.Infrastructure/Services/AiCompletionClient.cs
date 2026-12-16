@@ -62,7 +62,7 @@ public sealed class AiCompletionClient : IAiCompletionClient
     {
         if (!IsFlexRequest(jsonBody))
         {
-            return await SendOnceAsync(jsonBody, ct);
+            return await SendStandardAsync(jsonBody, ct);
         }
 
         // Flex has no guaranteed capacity: a 429 means "no capacity right now", not "slow down".
@@ -97,14 +97,25 @@ public sealed class AiCompletionClient : IAiCompletionClient
 
         if (!_options.FlexFallbackToDefaultTier)
         {
-            _logger.LogWarning("AI Flex capacity still unavailable after {Wait}s, giving up (fallback to Standard is disabled)",
+            _logger.LogWarning("AI completion unavailable: Flex capacity unavailable after {Wait}s and Standard fallback is disabled",
                 (int)maxWait.TotalSeconds);
             return new AiCompletionResult(IsRateLimited: true, ResponseBody: null);
         }
 
         _logger.LogWarning("AI Flex capacity still unavailable after {Wait}s, falling back to the Standard tier",
             (int)maxWait.TotalSeconds);
-        return await SendOnceAsync(RemoveServiceTier(jsonBody), ct);
+        return await SendStandardAsync(RemoveServiceTier(jsonBody), ct);
+    }
+
+    private async Task<AiCompletionResult> SendStandardAsync(string jsonBody, CancellationToken ct)
+    {
+        var result = await SendOnceAsync(jsonBody, ct);
+        if (result.IsRateLimited)
+        {
+            _logger.LogWarning("AI completion unavailable: Standard tier returned HTTP 429");
+        }
+
+        return result;
     }
 
     private TimeSpan GetFlexRetryDelay(int? retryAfterSeconds, int attempt)

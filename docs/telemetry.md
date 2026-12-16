@@ -97,6 +97,10 @@ Tests are only created when `primaryHosts` is non-empty in the Bicep deployment.
 
 The API and Web sites share one App Service Plan. When its memory runs out both sites freeze for several minutes and then restart, which shows up as a burst of HTTP 5xx (and the **Failed HTTP requests** alert). The **App Service Plan memory** alert (`alert-prod-appservice-memory` in `infra/modules/alerts.bicep`, severity 2) fires when the plan's `MemoryPercentage` averages above 85% over 15 minutes, so a saturated plan is reported before it causes errors. Like the other alerts it notifies `ag-techhub-ops`.
 
+## AI Completion Alert
+
+The AI completion alert counts Standard-tier 429s, exhausted Flex requests without fallback, and AI HTTP 5xx responses. It fires when more than 10 occur in 15 minutes. Flex 429s followed by a successful retry or fallback do not count: those are expected when Flex capacity is unavailable. The old account-wide client-error metric alert is disabled to avoid duplicate, non-actionable alerts.
+
 ## Memory Diagnostics
 
 Both sites report what their memory is made of, so a spike in the plan's memory can be traced to an app and a cause.

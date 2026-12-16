@@ -145,8 +145,9 @@ public class AiCompletionClientFlexTests
     {
         // Arrange
         var bodies = new List<string>();
+        var logger = new CapturingLogger();
         using var handler = new RecordingHandler(bodies, _ => new HttpResponseMessage(HttpStatusCode.TooManyRequests));
-        var client = CreateClient(handler, FastOptions(maxWait: TimeSpan.FromMilliseconds(40), fallback: false));
+        var client = CreateClient(handler, FastOptions(maxWait: TimeSpan.FromMilliseconds(40), fallback: false), logger);
 
         // Act
         var result = await client.SendCompletionAsync(FlexBody, TestContext.Current.CancellationToken);
@@ -154,6 +155,7 @@ public class AiCompletionClientFlexTests
         // Assert
         result.IsRateLimited.Should().BeTrue();
         bodies.Should().OnlyContain(b => RequestedTier(b) == "flex");
+        logger.Messages.Should().ContainSingle(message => message.StartsWith("AI completion unavailable:", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -170,6 +172,26 @@ public class AiCompletionClientFlexTests
         // Assert
         result.IsRateLimited.Should().BeTrue();
         bodies.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task SendCompletionAsync_RateLimit_OnlyReportsUnavailableWhenNoTierSucceeds(bool flex, bool standardSucceeds)
+    {
+        var logger = new CapturingLogger();
+        using var handler = new RecordingHandler([], body =>
+            RequestedTier(body) != "flex" && standardSucceeds
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(OkResponse) }
+                : new HttpResponseMessage(HttpStatusCode.TooManyRequests));
+        var client = CreateClient(handler, FastOptions(maxWait: TimeSpan.Zero), logger);
+
+        var result = await client.SendCompletionAsync(flex ? FlexBody : StandardBody, TestContext.Current.CancellationToken);
+
+        result.IsRateLimited.Should().Be(!standardSucceeds);
+        logger.Messages.Count(message => message.StartsWith("AI completion unavailable:", StringComparison.Ordinal))
+            .Should().Be(standardSucceeds ? 0 : 1);
     }
 
     [Fact]
