@@ -1249,7 +1249,7 @@ public sealed class ContentRepository : IContentRepository
         }
 
         // Get items and count in a single round-trip
-        var combinedSql = sql.ToString() + ";\n" + BuildCountSql(request, parameters, hasQuery);
+        var combinedSql = sql + ";\n" + BuildCountSql(request, parameters, hasQuery);
 
         using var multi = await Connection.QueryMultipleWithLoggingAsync(
             new CommandDefinition(combinedSql, parameters, cancellationToken: ct),
