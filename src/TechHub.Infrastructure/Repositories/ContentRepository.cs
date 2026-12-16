@@ -941,7 +941,7 @@ public sealed class ContentRepository : IContentRepository
     /// Uses GROUP BY + HAVING COUNT(*) = N for multi-tag AND logic.
     /// Returns (collection_name, slug) pairs.
     /// </summary>
-    private string BuildTagsTableQuery(SearchRequest request, DynamicParameters parameters)
+    private string BuildTagsTableQuery(SearchRequest request, DynamicParameters parameters, bool hasSearchQuery)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(parameters);
@@ -1002,8 +1002,6 @@ public sealed class ContentRepository : IContentRepository
         }
 
         sql.Append(" WHERE ").Append(string.Join(" AND ", whereClauses));
-
-        var hasSearchQuery = !string.IsNullOrWhiteSpace(request.Query);
 
         // With an FTS query and a single tag, the (collection_name, slug, tag_word) primary key already
         // guarantees one row per item, so GROUP BY/HAVING is redundant. Keeping it makes the planner
@@ -1089,7 +1087,7 @@ public sealed class ContentRepository : IContentRepository
             parameters.Add("take", request.Take);
             parameters.Add("skip", request.Skip);
 
-            var tagsQuery = BuildTagsTableQuery(request, parameters);
+            var tagsQuery = BuildTagsTableQuery(request, parameters, hasQuery);
 
             sql.Append($@"
             SELECT {ListViewColumns}
@@ -1251,7 +1249,7 @@ public sealed class ContentRepository : IContentRepository
         }
 
         // Get items and count in a single round-trip
-        var combinedSql = sql.ToString() + ";\n" + BuildCountSql(request, parameters);
+        var combinedSql = sql + ";\n" + BuildCountSql(request, parameters, hasQuery);
 
         using var multi = await Connection.QueryMultipleWithLoggingAsync(
             new CommandDefinition(combinedSql, parameters, cancellationToken: ct),
@@ -1288,11 +1286,10 @@ public sealed class ContentRepository : IContentRepository
     /// Build SQL for counting total results using database-specific FTS via ISqlDialect.
     /// Build SQL for counting total results using PostgreSQL tsvector for FTS.
     /// </summary>
-    private string BuildCountSql(SearchRequest request, DynamicParameters parameters)
+    private string BuildCountSql(SearchRequest request, DynamicParameters parameters, bool hasQuery)
     {
         var hasTags = request.Tags != null && request.Tags.Count > 0;
         var hasSections = request.Sections != null && request.Sections.Count > 0;
-        var hasQuery = !string.IsNullOrWhiteSpace(request.Query);
 
         if (hasTags)
         {

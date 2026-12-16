@@ -207,7 +207,7 @@ Configured under `"AiCategorization"`:
 | `Profiles:<Step>:ServiceTier` | `flex` in `appsettings.json` | `default` (Standard) or `flex` (50% cheaper, may queue) |
 | `MaxRetries` | `3` | Attempts per item on rate limits and transient failures |
 | `RateLimitDelaySeconds` | `15` | Wait between attempts on a rate limit without a `Retry-After` header (multiplied by the attempt number) |
-| `FlexMaxWait` | `00:05:00` | How long a Flex request keeps retrying on Flex before it falls back |
+| `FlexMaxWait` | `00:15:00` | How long a Flex request keeps retrying on Flex before it falls back (configured for the API; the code default is five minutes) |
 | `FlexUnavailableCooldown` | `00:15:00` | After a Flex request gave up, later requests within this period try Flex once and fall back at the first `429` instead of waiting `FlexMaxWait` again. `00:00:00` disables this |
 | `FlexMinRetryDelay` / `FlexMaxRetryDelay` | `00:00:30` / `00:02:00` | Backoff bounds between Flex retries. `FlexMaxRetryDelay` caps only the calculated backoff; a server `Retry-After` is honored in full (and the request falls back when that wait would exceed `FlexMaxWait`) |
 | `FlexFallbackToDefaultTier` | `true` | After `FlexMaxWait`, send the request once on the Standard tier. When `false`, the request is reported as rate limited |

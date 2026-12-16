@@ -69,6 +69,27 @@ public class ContentRepositoryTests : IClassFixture<DatabaseFixture<ContentRepos
 
     #region SearchAsync Tests - Basic Functionality
 
+    [Theory]
+    [InlineData("C#", false)]
+    [InlineData("!", false)]
+    [InlineData("C#", true)]
+    [InlineData("!", true)]
+    public async Task SearchAsync_QueryWithoutUsableTerms_MatchesUnfilteredSearch(string query, bool withTags)
+    {
+        var tags = withTags ? new[] { "AI" } : Array.Empty<string>();
+        var baseline = await Repository.SearchAsync(
+            new SearchRequest(take: 2, skip: 1, sections: new[] { "all" }, collections: new[] { "all" }, tags: tags),
+            TestContext.Current.CancellationToken);
+
+        var result = await Repository.SearchAsync(
+            new SearchRequest(take: 2, skip: 1, sections: new[] { "all" }, collections: new[] { "all" }, tags: tags, query: query),
+            TestContext.Current.CancellationToken);
+
+        result.TotalCount.Should().Be(baseline.TotalCount);
+        result.Items.Should().HaveCount(2);
+        result.Items.Select(item => item.Slug).Should().Equal(baseline.Items.Select(item => item.Slug));
+    }
+
     /// <summary>
     /// Test: SearchAsync returns all published items
     /// Why: Core functionality - repository must load all published content
