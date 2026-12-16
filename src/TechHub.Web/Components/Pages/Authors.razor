@@ -212,6 +212,7 @@
     protected override async Task OnInitializedAsync()
     {
         _persistingSubscription = ApplicationState.RegisterOnPersisting(PersistState);
+        authorFilter = AuthorSearchQuery ?? string.Empty;
 
         if (ApplicationState.TryTakeFromJson<AuthorPageSnapshot>("authors-page", out var restoredPage) && restoredPage != null)
         {

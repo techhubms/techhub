@@ -352,7 +352,7 @@ public class AuthorsTests : BunitContext
             .Select(i => new AuthorSummary { Name = $"Author {i:D3}", ItemCount = 1 })
             .ToArray();
         _mockApiClient.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(authors);
-        Services.GetRequiredService<NavigationManager>().NavigateTo("/all/authors?authorPage=2");
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/all/authors?authorSearch=Author&authorPage=2");
         var prerender = Render<Authors>();
         prerender.WaitForState(() => prerender.FindAll(".author-sidebar-link").Count == 50);
         _persistentState.TriggerOnPersisting();
@@ -365,6 +365,9 @@ public class AuthorsTests : BunitContext
         restored.FindAll(".author-sidebar-link").Should().HaveCount(50);
         restored.FindAll(".author-sidebar-link")[0].TextContent.Should().Contain("Author 051");
         restored.Find(".author-pagination").TextContent.Should().Contain("Page 2 of 3");
+        restored.Find(".author-filter-input").GetAttribute("value").Should().Be("Author");
+        restored.Find(".author-pagination a[aria-label='Next author page']")
+            .GetAttribute("href").Should().Contain("authorSearch=Author");
         restored.Find(".authors-select-prompt").TextContent.Should().Contain("Select an author");
         response.SetResult(authors);
         restored.WaitForState(() => restored.FindAll(".author-sidebar-link").Count == 50);

@@ -145,7 +145,7 @@ The Web app keeps singleton caches so pages render without calling the API per r
 | `HeroBannerCache` | Hero banner data | Loaded at startup, then every 5 minutes by `HeroBannerCacheRefreshService` |
 | `AuthorCache` | Author names and item counts | Loaded on demand, cached for 5 minutes |
 
-A failed section or hero refresh logs a warning and keeps the previous data, and an empty section list never replaces a populated one. `SectionCache` reports ready after its first successful load, which feeds the Web health check (see [health-checks.md](health-checks.md)). Author cache misses share one API fetch; failures are not cached. The **Invalidate caches** button on `/admin/settings` clears the author cache and reloads the section and hero caches. An author fetch started before invalidation cannot repopulate the cache with its old result. Otherwise author changes can take up to 5 minutes to appear after the API cache is invalidated.
+A failed section or hero refresh logs a warning and keeps the previous data, and an empty section list never replaces a populated one. `SectionCache` reports ready after its first successful load, which feeds the Web health check (see [health-checks.md](health-checks.md)). Concurrent author cache misses share one API fetch and its outcome; failures are not cached, and a later request can retry. A caller can cancel its wait without cancelling the shared fetch. The **Invalidate caches** button on `/admin/settings` clears the author cache and reloads the section and hero caches. An author fetch started before invalidation cannot repopulate the cache with its old result, and later requests start a new fetch. Otherwise author changes can take up to 5 minutes to appear after the API cache is invalidated.
 
 ### MCP Cache
 

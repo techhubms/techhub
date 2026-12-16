@@ -59,6 +59,13 @@ public partial class InvalidRouteSegmentMiddleware
                     return;
                 }
 
+                if (IsDottedAuthorPath(path) && context.Items.ContainsKey(typeof(HeadRequestMiddleware)))
+                {
+                    context.Response.StatusCode = StatusCodes.Status200OK;
+                    context.Response.ContentType = "text/html; charset=utf-8";
+                    return;
+                }
+
                 await _next(context);
                 return;
             }
@@ -109,6 +116,11 @@ public partial class InvalidRouteSegmentMiddleware
     /// </summary>
     internal static bool IsProbeRequest(string path)
         => ProbeDetector.IsProbeRequest(path);
+
+    internal static bool IsDottedAuthorPath(string? path)
+    {
+        return !string.IsNullOrEmpty(path) && PathHasFileExtension(path) && ProbeDetector.IsAuthorDetailPath(path);
+    }
 
     private static async Task<bool> IsKnownDottedAuthorAsync(HttpContext context, string path)
     {

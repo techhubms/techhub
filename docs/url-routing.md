@@ -78,7 +78,7 @@ Every HTTP request passes through these stages in order. A stage that produces a
 | 0 | Telemetry filter | `ServiceDefaultsExtensions` + `WebTelemetryFilters` | No Activity span created (suppress before the fact) |
 | 1a | Forwarded headers | `UseForwardedHeaders` | Sets real client IP from `X-Forwarded-For` |
 | 1b | Exception handler | `UseExceptionHandler` (non-dev) | Catches unhandled exceptions, renders `/Error` |
-| 1c | Status code pages | `UseStatusCodePagesWithReExecute` | Re-executes empty 4xx responses at `/not-found` so browsers get a full HTML page |
+| 1c | Status code pages | `UseStatusCodePagesWithReExecute` | Re-executes empty 4xx responses at `/not-found`, except HEAD and `/_blazor` |
 | 2a | HSTS | `UseHsts` (non-dev) | Adds `Strict-Transport-Security` header |
 | 2b | Security headers | `SecurityHeadersMiddleware` | Adds CSP, X-Frame-Options, etc. via `OnStarting` |
 | 2c | HTTP method filter | `HttpMethodFilterMiddleware` | **405** for OPTIONS/PUT/DELETE/PATCH/CONNECT/TRACE and POST outside the allowed paths |
@@ -89,13 +89,14 @@ Every HTTP request passes through these stages in order. A stage that produces a
 | 3b | URL normalization | `UrlNormalizationMiddleware` | **301** (at most one), or **404/503** |
 | 4a | Static file cache | `StaticFilesCacheMiddleware` | Registers `OnStarting` callback for Cache-Control |
 | 4b | Static files | `UseStaticFiles` | Serves `wwwroot/` files, short-circuits |
-| 5 | Request filter | `InvalidRouteSegmentMiddleware` | **404** for probes, unknown extensions, invalid segments |
-| 6 | HEAD handling | `HeadRequestMiddleware` | Extension-less pages and validated dotted author pages: **200** `text/html` (or **404** for an invalid segment) without running Blazor. Other HEAD requests are rewritten to GET with the body suppressed |
+| 5 | Request filter | `InvalidRouteSegmentMiddleware` | **404** for probes, unknown extensions, invalid segments; dotted author checks are deferred |
+| 6 | HEAD handling | `HeadRequestMiddleware` | Extension-less pages: **200** `text/html` (or **404** for an invalid segment) without running Blazor. Other HEAD requests are rewritten to GET with the body suppressed |
 | 7a | Routing | `UseRouting` | Endpoint selection |
 | 7b | Auth | `UseAuthentication` + `UseAuthorization` | Cookie/OIDC authentication |
 | 7c | Rate limiter | `UseRateLimiter` | 429 if over limit |
-| 7d | Admin token | `AdminTokenValidationMiddleware` | **OIDC challenge** when MSAL cache empty |
-| 7e | Antiforgery | `UseAntiforgery` | Validates antiforgery tokens |
+| 7d | Dotted author filter | `InvalidRouteSegmentMiddleware` | Validates dotted author names after rate limiting; valid HEAD requests return **200** without Blazor |
+| 7e | Admin token | `AdminTokenValidationMiddleware` | **OIDC challenge** when MSAL cache empty |
+| 7f | Antiforgery | `UseAntiforgery` | Validates antiforgery tokens |
 | 8a | Static assets | `MapStaticAssets` | Serves fingerprinted/optimized assets |
 | 8b | MCP server | `MapMcp("/mcp")` | MCP JSON-RPC over POST, rate limited by `web-mcp` |
 | 8c | Blazor routing | `MapRazorComponents<App>` | Renders matching Razor page, rate limited by `web-general` |
@@ -127,12 +128,14 @@ flowchart TD
     FILTER -->|Probe pattern| F404B[404]
     FILTER -->|Invalid first segment| F404C[404]
     FILTER -->|Passes| HEAD{HEAD request?}
-    HEAD -->|Extension-less or validated dotted author| HEAD200[200 or 404\nwithout Blazor]
+    HEAD -->|Extension-less| HEAD200[200 or 404\nwithout Blazor]
     HEAD -->|Has file extension or endpoint| REWRITE[Rewrite to GET\nSuppress body]
     HEAD -->|No| ROUTING[UseRouting\nEndpoint selection]
     REWRITE --> ROUTING
-    ROUTING --> AUTH[Auth + RateLimiter\n+ AdminToken + Antiforgery]
-    AUTH --> ENDPOINTS{Endpoint match}
+    ROUTING --> AUTH[Auth + RateLimiter]
+    AUTH --> DOT[Dotted author validation\nHEAD returns 200 or 404]
+    DOT --> REST[AdminToken + Antiforgery]
+    REST --> ENDPOINTS{Endpoint match}
     ENDPOINTS -->|Fingerprinted asset| MSA[MapStaticAssets]
     ENDPOINTS -->|/mcp| MCP[MapMcp]
     ENDPOINTS -->|Blazor route| BLAZOR[MapRazorComponents]
@@ -180,15 +183,16 @@ Because `IsKnownStaticAssetOrExtensionless` returns `true` for any path with no 
 
 `UseStatusCodePagesWithReExecute("/not-found")` intercepts any empty 4xx or 5xx response (no Content-Type set) and re-executes the pipeline at `/not-found`. The original status code is preserved — `NotFound.razor` explicitly sets `Response.StatusCode = 404` during SSR, so browsers receive a real 404 with an HTML body instead of the empty body that causes Chrome to display `ERR_HTTP_RESPONSE_CODE_FAILURE`.
 
-The middleware is wrapped in `UseWhen` to exclude `/_blazor` paths:
+The middleware is wrapped in `UseWhen` to exclude HEAD requests and `/_blazor` paths:
 
 ```text
 app.UseWhen(
-    ctx => !ctx.Request.Path.StartsWithSegments("/_blazor"),
+    ctx => !HttpMethods.IsHead(ctx.Request.Method) &&
+        !ctx.Request.Path.StartsWithSegments("/_blazor"),
     branch => branch.UseStatusCodePagesWithReExecute("/not-found"))
 ```
 
-Why exclude `/_blazor`: when a Blazor circuit is torn down and the browser sends `POST /_blazor/disconnect`, ASP.NET Core returns 404 (circuit gone). Re-executing that request at `/not-found` would corrupt the OTel span name (renaming it to `POST /not-found`) and make a normal circuit-teardown appear as an application error in Azure Monitor.
+HEAD responses have no body, so re-execution is unnecessary and could replace their error status. When a Blazor circuit is torn down and the browser sends `POST /_blazor/disconnect`, ASP.NET Core returns 404 (circuit gone). Re-executing that request at `/not-found` would corrupt the OTel span name (renaming it to `POST /not-found`) and make a normal circuit-teardown appear as an application error in Azure Monitor.
 
 The 404 and 405 responses produced by this re-execution path are suppressed from the `requests/failed` metric via `WebTelemetryFilters.SuppressIfClientError` — see [telemetry.md § Suppressing Structural-Noise 4xx](telemetry.md#suppressing-structural-noise-4xx).
 
@@ -354,7 +358,7 @@ The middleware runs after `UseStaticFiles`, so any path that `UseStaticFiles` se
 
 ### File-Extension Check
 
-Paths whose last segment contains a dot are checked against `ProbeDetector.IsKnownStaticAssetPath`. This is an allowlist, not a blocklist. Author-detail routes are the exception: a dotted name passes only if it matches an author in the shared author cache; unknown file probes remain rejected.
+Paths whose last segment contains a dot are checked against `ProbeDetector.IsKnownStaticAssetPath`. This is an allowlist, not a blocklist. Author-detail routes are the exception: after routing and the author rate limit, a dotted name passes only if it matches an author in the shared author cache; unknown file probes remain rejected.
 
 ```text
 /js/app.abc123.js        → starts with /js/, extension .js       → PASS
@@ -417,7 +421,7 @@ Anything that fails - a segment starting with a digit, containing a dot, percent
 
 - **Extension-less paths** (Blazor page routes): answered immediately with `200 OK` and `Content-Type: text/html`, without running Blazor. Rendering a page triggers an API call, and bots and crawlers often disconnect when the API is slow, which showed up as 499 errors. HEAD only needs headers. Every path segment must pass `RouteParameterValidator.IsValidSlug`, otherwise the response is **404**. The response is therefore a deliberate shortcut and does not always mirror what GET would return (GET can still 404 after section validation).
 - **Paths with a file extension and explicit endpoints**: the method is rewritten from `HEAD` to `GET` and the response body is replaced by `Stream.Null`, so static assets and `MapGet` endpoints return correct headers without a body. The excluded endpoints (`/version`, `/health`, `/alive`, `/signin-oidc`, `/admin/logout`, `/_blazor/*`, `/MicrosoftIdentity/*`) also take this path because they are not page routes.
-- **Dotted author names**: after the request filter confirms the author exists, HEAD returns `200 OK` without rendering the page.
+- **Dotted author names**: HEAD is rewritten for routing and rate limiting; after the request filter confirms the author exists, it returns `200 OK` without rendering the page. Unknown authors return 404.
 
 `MapRazorComponents` and `MapGet` only register GET endpoints, so without the rewrite HEAD requests to them would get 405. An explicit `UseRouting()` call sits after this middleware so endpoint selection sees `GET` rather than `HEAD`. Without it, WebApplication would insert routing before all user middleware and return 405 for HEAD.
 
