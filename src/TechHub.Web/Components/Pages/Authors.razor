@@ -120,6 +120,9 @@
     [Parameter]
     public string? AuthorName { get; set; }
 
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
     [SupplyParameterFromQuery(Name = "authorSearch")]
     public string? AuthorSearchQuery { get; set; }
 
@@ -220,7 +223,8 @@
             isLoadingAuthors = false;
         }
 
-        authors = await AuthorCache.GetAsync(ApiClient);
+        // The shared fetch keeps running when this request is cancelled; only this request stops waiting for it.
+        authors = await AuthorCache.GetAsync(ApiClient, HttpContext?.RequestAborted ?? CancellationToken.None);
         UpdateFilteredAuthors();
         _restoredPage = null;
         isLoadingAuthors = false;

@@ -21,4 +21,10 @@ internal sealed class RateLimitingOptions
 
     /// <summary>How many author page requests wait for a free slot before further ones are answered with 503.</summary>
     public int AuthorPageQueue { get; init; } = 16;
+
+    /// <summary>
+    /// How long an author page request may wait for a free render slot before it is answered with 503. Without a deadline
+    /// a request at the back of the queue can outlast the client or proxy timeout during an API slowdown.
+    /// </summary>
+    public int AuthorPageQueueTimeoutSeconds { get; init; } = 10;
 }

@@ -96,6 +96,11 @@
 @code {
     private const int BatchSize = 40;
 
+    // Only set while the server renders the page (prerender). The request token lets an author page render stop when the
+    // client has gone, so it gives its render slot back instead of waiting for the API.
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
     [Parameter, EditorRequired]
     public required string SectionName { get; set; }
 
@@ -355,7 +360,8 @@
             ? await ApiClient.GetAuthorItemsAsync(
                 AuthorName!,
                 take: BatchSize,
-                skip: skip)
+                skip: skip,
+                cancellationToken: HttpContext?.RequestAborted ?? CancellationToken.None)
             : await ApiClient.GetCollectionItemsAsync(
                 SectionName,
                 CollectionName,

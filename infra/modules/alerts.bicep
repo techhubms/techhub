@@ -48,7 +48,7 @@ resource failedRequestsAlert 'Microsoft.Insights/scheduledQueryRules@2023-03-15-
   tags: tags
   properties: {
     displayName: 'Failed HTTP requests (${environmentName})'
-    description: 'Fires when server errors (HTTP 5xx) exceed 10 in 15 minutes. Client errors (4xx), client disconnects (499) and aborted circuits (0) are ignored.'
+    description: 'Fires when server errors (HTTP 5xx) exceed 10 in 15 minutes. Client errors (4xx), client disconnects (499), aborted circuits (0) and author page requests the Web app shed on purpose when it is busy (techhub.load_shed) are ignored.'
     severity: severityHigh
     enabled: true
     evaluationFrequency: 'PT5M'
@@ -57,7 +57,7 @@ resource failedRequestsAlert 'Microsoft.Insights/scheduledQueryRules@2023-03-15-
     criteria: {
       allOf: [
         {
-          query: 'requests\n| where toint(resultCode) >= 500'
+          query: 'requests\n| where toint(resultCode) >= 500\n| where tostring(customDimensions["techhub.load_shed"]) != "author-render"'
           timeAggregation: 'Count'
           operator: 'GreaterThan'
           threshold: 10

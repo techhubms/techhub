@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.RateLimiting;
 
 namespace TechHub.Web.RateLimiting;
@@ -9,6 +10,11 @@ namespace TechHub.Web.RateLimiting;
 /// </summary>
 internal sealed class AuthorRenderLimitMiddleware
 {
+    /// <summary>Request telemetry property that marks a deliberately shed request, so alerts can ignore it.</summary>
+    public const string LoadShedTag = "techhub.load_shed";
+
+    public const string LoadShedValue = "author-render";
+
     private readonly RequestDelegate _next;
     private readonly AuthorRenderLimiter _limiter;
     private readonly bool _isLoopbackExempt;
@@ -35,6 +41,8 @@ internal sealed class AuthorRenderLimitMiddleware
         if (!lease.IsAcquired)
         {
             // The server is busy; the client is not over its quota, so this is a 503 rather than a 429.
+            // The tag keeps these deliberate rejections out of the Failed HTTP requests alert (infra/modules/alerts.bicep).
+            Activity.Current?.SetTag(LoadShedTag, LoadShedValue);
             context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
             context.Response.Headers.RetryAfter = "10";
             await context.Response.WriteAsync("The server is busy. Please retry later.", context.RequestAborted);

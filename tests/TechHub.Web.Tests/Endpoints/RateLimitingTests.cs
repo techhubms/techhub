@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using FluentAssertions;
@@ -272,8 +273,8 @@ public class RateLimitingTests(DevelopmentWebFixture development, ProductionWebF
     public async Task AuthorPages_OverConcurrencyLimit_AreShedWithServiceUnavailableUntilSlotsFree()
     {
         // Arrange: every author page render pauses at its item fetch until the test releases it.
-        var renderStarted = new SemaphoreSlim(0);
-        var renderRelease = new SemaphoreSlim(0);
+        using var renderStarted = new SemaphoreSlim(0);
+        using var renderRelease = new SemaphoreSlim(0);
         var startedRenders = 0;
         var api = new Mock<ITechHubApiClient>();
         api.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()))
@@ -313,6 +314,7 @@ public class RateLimitingTests(DevelopmentWebFixture development, ProductionWebF
             }
 
             var rendersWhileFull = Volatile.Read(ref startedRenders);
+            var otherPage = await GetAuthorPageAsync(factory, "203.0.113.120", timeout.Token, "/about");
             renderRelease.Release();
             await renderStarted.WaitAsync(timeout.Token);
             var rendersAfterRelease = Volatile.Read(ref startedRenders);
@@ -322,6 +324,7 @@ public class RateLimitingTests(DevelopmentWebFixture development, ProductionWebF
             // Assert
             rendersWhileFull.Should().Be(2, "the third request has to wait for a free slot");
             rendersAfterRelease.Should().Be(3, "the queued request starts when a render finishes");
+            otherPage.Status.Should().Be(HttpStatusCode.OK, "only author pages are limited while every render slot is busy");
             results.Count(r => r.Status == HttpStatusCode.OK).Should().Be(3);
             var shed = results.Where(r => r.Status == HttpStatusCode.ServiceUnavailable).ToList();
             shed.Should().HaveCount(2).And.OnlyContain(r => r.RetryAfter == TimeSpan.FromSeconds(10));
@@ -337,8 +340,8 @@ public class RateLimitingTests(DevelopmentWebFixture development, ProductionWebF
     {
         // Arrange: one render slot, no queue, and a render that stays in flight once blocking is switched on.
         var blockRenders = false;
-        var renderStarted = new SemaphoreSlim(0);
-        var renderRelease = new SemaphoreSlim(0);
+        using var renderStarted = new SemaphoreSlim(0);
+        using var renderRelease = new SemaphoreSlim(0);
         var api = new Mock<ITechHubApiClient>();
         api.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([new AuthorSummary { Name = "Test", ItemCount = 1 }]);
@@ -392,8 +395,61 @@ public class RateLimitingTests(DevelopmentWebFixture development, ProductionWebF
         }
     }
 
+    [Fact]
+    public async Task AuthorPages_WaitingLongerThanQueueTimeout_AreShedWithServiceUnavailable()
+    {
+        // Arrange: one render slot that stays busy and room in the queue, but only a one second wait for a slot.
+        using var renderStarted = new SemaphoreSlim(0);
+        using var renderRelease = new SemaphoreSlim(0);
+        var api = new Mock<ITechHubApiClient>();
+        api.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new AuthorSummary { Name = "Test", ItemCount = 1 }]);
+        api.Setup(x => x.GetFeatureTogglesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        api.Setup(x => x.GetAuthorItemsAsync(It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string _, int? _, int? _, CancellationToken ct) =>
+            {
+                renderStarted.Release();
+                await renderRelease.WaitAsync(ct);
+                return new CollectionItemsResponse([], 0);
+            });
+        await using var baseFactory = new TechHubWebFactory("Production");
+        baseFactory.SetConfig("RateLimiting:AuthorPageConcurrency", "1");
+        baseFactory.SetConfig("RateLimiting:AuthorPageQueue", "5");
+        baseFactory.SetConfig("RateLimiting:AuthorPageQueueTimeoutSeconds", "1");
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddScoped(_ => api.Object)));
+        factory.Services.GetRequiredService<SectionCache>().Initialize([
+            new Section("all", "All", "All content", "/all", "All",
+                [new Collection("authors", "Authors", "/all/authors", "Authors", "Authors")])
+        ]);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+
+        try
+        {
+            // Act: the first request holds the slot, the second waits in the queue until the deadline passes.
+            var holdingSlot = GetAuthorPageAsync(factory, "203.0.113.121", timeout.Token);
+            await renderStarted.WaitAsync(timeout.Token);
+            var stopwatch = Stopwatch.StartNew();
+            var waiting = await GetAuthorPageAsync(factory, "203.0.113.122", timeout.Token);
+            stopwatch.Stop();
+            renderRelease.Release();
+            var held = await holdingSlot;
+
+            // Assert
+            waiting.Status.Should().Be(HttpStatusCode.ServiceUnavailable);
+            waiting.RetryAfter.Should().Be(TimeSpan.FromSeconds(10));
+            stopwatch.Elapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(900), "the request waits for a slot until the queue timeout");
+            held.Status.Should().Be(HttpStatusCode.OK);
+        }
+        finally
+        {
+            renderRelease.Release(5);
+        }
+    }
+
     private static async Task<(HttpStatusCode Status, TimeSpan? RetryAfter)> GetAuthorPageAsync(
-        WebApplicationFactory<Program> factory, string forwardedFor, CancellationToken cancellationToken)
+        WebApplicationFactory<Program> factory, string forwardedFor, CancellationToken cancellationToken, string path = "/all/authors/Test")
     {
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
         {
@@ -401,7 +457,7 @@ public class RateLimitingTests(DevelopmentWebFixture development, ProductionWebF
             BaseAddress = new Uri("https://localhost")
         });
         client.DefaultRequestHeaders.Add("X-Forwarded-For", forwardedFor);
-        using var response = await client.GetAsync("/all/authors/Test", cancellationToken);
+        using var response = await client.GetAsync(path, cancellationToken);
         return (response.StatusCode, response.Headers.RetryAfter?.Delta);
     }
 
