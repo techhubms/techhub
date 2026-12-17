@@ -47,6 +47,9 @@ internal sealed class AuthorRenderLimiter
     /// </summary>
     public async ValueTask<IDisposable?> AcquireAsync(CancellationToken cancellationToken)
     {
+        // A client that is already gone must not claim a free slot.
+        cancellationToken.ThrowIfCancellationRequested();
+
         TaskCompletionSource waiter;
         LinkedListNode<TaskCompletionSource> node;
         lock (_gate)

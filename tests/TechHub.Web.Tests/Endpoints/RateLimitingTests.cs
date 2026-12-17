@@ -529,6 +529,70 @@ public class RateLimitingTests(DevelopmentWebFixture development, ProductionWebF
     }
 
     [Fact]
+    public async Task AuthorPages_ClientDisconnectsDuringRender_CancelsTheItemFetchAndLetsTheQueuedRequestRender()
+    {
+        // Arrange: one render slot and one queue place; renders pause at their item fetch and honour its cancellation token.
+        using var renderStarted = new SemaphoreSlim(0);
+        using var renderRelease = new SemaphoreSlim(0);
+        var cancelledFetches = 0;
+        var api = new Mock<ITechHubApiClient>();
+        api.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new AuthorSummary { Name = "Test", ItemCount = 1 }]);
+        api.Setup(x => x.GetFeatureTogglesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        api.Setup(x => x.GetAuthorItemsAsync(It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string _, int? _, int? _, CancellationToken ct) =>
+            {
+                renderStarted.Release();
+                try
+                {
+                    await renderRelease.WaitAsync(ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    Interlocked.Increment(ref cancelledFetches);
+                    throw;
+                }
+
+                return new CollectionItemsResponse([], 0);
+            });
+        await using var baseFactory = new TechHubWebFactory("Production");
+        baseFactory.SetConfig("RateLimiting:AuthorPageConcurrency", "1");
+        baseFactory.SetConfig("RateLimiting:AuthorPageQueue", "1");
+        baseFactory.SetConfig("RateLimiting:AuthorPageQueueTimeoutSeconds", "60");
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddScoped(_ => api.Object)));
+        factory.Services.GetRequiredService<SectionCache>().Initialize([
+            new Section("all", "All", "All content", "/all", "All",
+                [new Collection("authors", "Authors", "/all/authors", "Authors", "Authors")])
+        ]);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var disconnect = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+
+        try
+        {
+            // Act: the first client holds the slot, a second one waits in the queue, then the first client disconnects.
+            var leaving = GetAuthorPageAsync(factory, "203.0.113.141", disconnect.Token);
+            await renderStarted.WaitAsync(timeout.Token);
+            var queued = GetAuthorPageAsync(factory, "203.0.113.142", timeout.Token);
+            await disconnect.CancelAsync();
+            await renderStarted.WaitAsync(timeout.Token);
+            var leavingOutcome = await Record.ExceptionAsync(() => leaving);
+            renderRelease.Release();
+            var queuedResult = await queued;
+
+            // Assert
+            leavingOutcome.Should().BeAssignableTo<OperationCanceledException>();
+            cancelledFetches.Should().Be(1, "the disconnect reached the item fetch of the first render");
+            queuedResult.Status.Should().Be(HttpStatusCode.OK, "the queued request rendered after the disconnected one gave its slot back");
+        }
+        finally
+        {
+            renderRelease.Release(5);
+        }
+    }
+
+    [Fact]
     public void Startup_AuthorPageQueueTimeoutTooLargeForATimer_FailsFast()
     {
         // Arrange: a CancelAfter deadline of this many seconds is not allowed by the runtime.

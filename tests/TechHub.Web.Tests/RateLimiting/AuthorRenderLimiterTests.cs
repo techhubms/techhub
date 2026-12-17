@@ -91,6 +91,23 @@ public class AuthorRenderLimiterTests
     }
 
     [Fact]
+    public async Task AcquireAsync_ClientAlreadyDisconnected_DoesNotTakeAFreeSlot()
+    {
+        // Arrange
+        var limiter = CreateLimiter(concurrency: 1, queue: 0);
+        using var disconnected = new CancellationTokenSource();
+        await disconnected.CancelAsync();
+
+        // Act
+        var act = async () => await limiter.AcquireAsync(disconnected.Token);
+
+        // Assert
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        using var next = await limiter.AcquireAsync(TestContext.Current.CancellationToken);
+        next.Should().NotBeNull("the only slot is still free");
+    }
+
+    [Fact]
     public async Task Dispose_CalledTwice_ReleasesTheSlotOnlyOnce()
     {
         // Arrange
