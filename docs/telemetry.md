@@ -103,7 +103,7 @@ The AI completion alert counts Standard-tier 429s, exhausted Flex requests witho
 
 ## Memory Diagnostics
 
-Both sites report what their memory is made of, so a spike in the plan's memory can be traced to an app and a cause.
+Both sites report what their memory is made of, so a spike in the plan's memory can be traced to an app and a cause. Both run with workstation GC (`ServerGarbageCollector` is `false` in the project files) next to the heap hard limit and `DOTNET_GCConserveMemory`, because server GC keeps a heap per core and the two sites share a 2 vCPU plan.
 
 | Metric | Meaning |
 |--------|---------|
@@ -153,7 +153,7 @@ Even after probe and bot suppression, some requests that reach the full Blazor p
 | 404 | Unknown paths (`/bla`) re-executed through `UseStatusCodePagesWithReExecute` | Bots and stale links following dead URLs; the server handled it correctly |
 | 405 | `HttpMethodFilterMiddleware` blocking OPTIONS/PUT/PATCH/etc | Scanner probes testing for REST APIs on the web host |
 
-Azure Monitor counts any span with an HTTP status of 400–499 as a `requests/failed` data point (`success == false`), which inflates the failed-request metric for traffic that is completely expected. The **Failed HTTP requests** alert (`infra/modules/alerts.bicep`) therefore does not use `success`: it counts only `resultCode >= 500` (more than 10 in 15 minutes), so any 4xx, 499 or aborted-circuit (`0`) result can never fire it.
+Azure Monitor counts any span with an HTTP status of 400–499 as a `requests/failed` data point (`success == false`), which inflates the failed-request metric for traffic that is completely expected. The **Failed HTTP requests** alert (`infra/modules/alerts.bicep`) therefore does not use `success`: it counts only `resultCode >= 500` (more than 10 in 15 minutes), so any 4xx, 499 or aborted-circuit (`0`) result can never fire it. The one 5xx it ignores is the deliberate **503** the Web app answers when too many author pages render at once (see [url-routing.md](url-routing.md#rate-limiting)): those request traces carry the property `techhub.load_shed = author-render` and are excluded, so a crawl that is being shed does not page anyone.
 
 The Web service registers `WebTelemetryFilters.SuppressIfClientError` as the `additionalResponseEnricher` callback in `AddServiceDefaults`. This callback runs inside `EnrichWithHttpResponse` — **after the response is written but before `Activity.Stop()` fires** — which is the only window where the status code is known and the export flag can still be cleared:
 

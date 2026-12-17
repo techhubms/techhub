@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using FluentAssertions;
@@ -264,6 +266,391 @@ public class RateLimitingTests(DevelopmentWebFixture development, ProductionWebF
 
         api.Verify(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()), Times.Never);
         response.StatusCode.Should().Be(HttpStatusCode.TooManyRequests, "response was {0}", response);
+    }
+
+    // ── Author page concurrency ─────────────────────────────────────────────
+
+    [Fact]
+    public async Task AuthorPages_OverConcurrencyLimit_AreShedWithServiceUnavailableUntilSlotsFree()
+    {
+        // Arrange: every author page render pauses at its item fetch until the test releases it.
+        using var recorder = new ShedTagRecorder();
+        using var renderStarted = new SemaphoreSlim(0);
+        using var renderRelease = new SemaphoreSlim(0);
+        var startedRenders = 0;
+        var api = new Mock<ITechHubApiClient>();
+        api.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new AuthorSummary { Name = "Test", ItemCount = 1 }]);
+        api.Setup(x => x.GetFeatureTogglesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        api.Setup(x => x.GetAuthorItemsAsync(It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string _, int? _, int? _, CancellationToken ct) =>
+            {
+                Interlocked.Increment(ref startedRenders);
+                renderStarted.Release();
+                await renderRelease.WaitAsync(ct);
+                return new CollectionItemsResponse([], 0);
+            });
+        await using var baseFactory = new TechHubWebFactory("Production");
+        baseFactory.SetConfig("RateLimiting:AuthorPageConcurrency", "2");
+        baseFactory.SetConfig("RateLimiting:AuthorPageQueue", "1");
+        // Longer than the test deadline, so only immediate queue-full rejections can produce the two 503s
+        baseFactory.SetConfig("RateLimiting:AuthorPageQueueTimeoutSeconds", "60");
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddScoped(_ => api.Object)));
+        factory.Services.GetRequiredService<SectionCache>().Initialize([
+            new Section("all", "All", "All content", "/all", "All",
+                [new Collection("authors", "Authors", "/all/authors", "Authors", "Authors")])
+        ]);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+
+        try
+        {
+            // Act: five different IPs ask for an author page at once. Two renders start, one waits and two are shed.
+            var requests = Enumerable.Range(1, 5)
+                .Select(i => GetAuthorPageAsync(factory, $"203.0.113.{100 + i}", timeout.Token))
+                .ToList();
+            await renderStarted.WaitAsync(timeout.Token);
+            await renderStarted.WaitAsync(timeout.Token);
+            while (requests.Count(r => r.IsCompleted) < 2)
+            {
+                await Task.Delay(20, timeout.Token);
+            }
+
+            var rendersWhileFull = Volatile.Read(ref startedRenders);
+            var otherPage = await GetAuthorPageAsync(factory, "203.0.113.120", timeout.Token, "/about");
+            renderRelease.Release();
+            await renderStarted.WaitAsync(timeout.Token);
+            var rendersAfterRelease = Volatile.Read(ref startedRenders);
+            renderRelease.Release(2);
+            var results = await Task.WhenAll(requests);
+
+            // Assert
+            rendersWhileFull.Should().Be(2, "the third request has to wait for a free slot");
+            rendersAfterRelease.Should().Be(3, "the queued request starts when a render finishes");
+            otherPage.Status.Should().Be(HttpStatusCode.OK, "only author pages are limited while every render slot is busy");
+            results.Count(r => r.Status == HttpStatusCode.OK).Should().Be(3);
+            var shed = results.Where(r => r.Status == HttpStatusCode.ServiceUnavailable).ToList();
+            shed.Should().HaveCount(2).And.OnlyContain(r => r.RetryAfter == TimeSpan.FromSeconds(10));
+            (await recorder.CountTaggedAsync(2)).Should().Be(2, "render limiter rejections are tagged so the failed requests alert ignores them");
+        }
+        finally
+        {
+            renderRelease.Release(5);
+        }
+    }
+
+    [Fact]
+    public async Task AuthorPages_ClientOverPerIpLimit_GetsTooManyRequestsEvenWhenAllRenderSlotsAreBusy()
+    {
+        // Arrange: one render slot, no queue, and a render that stays in flight once blocking is switched on.
+        var blockRenders = false;
+        using var renderStarted = new SemaphoreSlim(0);
+        using var renderRelease = new SemaphoreSlim(0);
+        var api = new Mock<ITechHubApiClient>();
+        api.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new AuthorSummary { Name = "Test", ItemCount = 1 }]);
+        api.Setup(x => x.GetFeatureTogglesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        api.Setup(x => x.GetAuthorItemsAsync(It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string _, int? _, int? _, CancellationToken ct) =>
+            {
+                if (Volatile.Read(ref blockRenders))
+                {
+                    renderStarted.Release();
+                    await renderRelease.WaitAsync(ct);
+                }
+
+                return new CollectionItemsResponse([], 0);
+            });
+        await using var baseFactory = new TechHubWebFactory("Production");
+        baseFactory.SetConfig("RateLimiting:AuthorPageConcurrency", "1");
+        baseFactory.SetConfig("RateLimiting:AuthorPageQueue", "0");
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddScoped(_ => api.Object)));
+        factory.Services.GetRequiredService<SectionCache>().Initialize([
+            new Section("all", "All", "All content", "/all", "All",
+                [new Collection("authors", "Authors", "/all/authors", "Authors", "Authors")])
+        ]);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        for (var i = 0; i < AuthorLimit; i++)
+        {
+            await GetAuthorPageAsync(factory, "203.0.113.111", timeout.Token);
+        }
+
+        try
+        {
+            // Act: another client takes the only render slot, then the client that used up its quota asks again.
+            Volatile.Write(ref blockRenders, true);
+            var holdingSlot = GetAuthorPageAsync(factory, "203.0.113.112", timeout.Token);
+            await renderStarted.WaitAsync(timeout.Token);
+            var overQuota = await GetAuthorPageAsync(factory, "203.0.113.111", timeout.Token);
+            var withinQuota = await GetAuthorPageAsync(factory, "203.0.113.113", timeout.Token);
+            renderRelease.Release();
+            var held = await holdingSlot;
+
+            // Assert
+            overQuota.Status.Should().Be(HttpStatusCode.TooManyRequests, "the per-IP limit is checked before a render slot");
+            withinQuota.Status.Should().Be(HttpStatusCode.ServiceUnavailable, "no render slot is free for a client within its quota");
+            held.Status.Should().Be(HttpStatusCode.OK);
+        }
+        finally
+        {
+            renderRelease.Release(5);
+        }
+    }
+
+    [Fact]
+    public async Task AuthorPages_WaitingLongerThanQueueTimeout_AreShedWithServiceUnavailable()
+    {
+        // Arrange: one render slot that stays busy and room in the queue, but only a one second wait for a slot.
+        using var renderStarted = new SemaphoreSlim(0);
+        using var renderRelease = new SemaphoreSlim(0);
+        var api = new Mock<ITechHubApiClient>();
+        api.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new AuthorSummary { Name = "Test", ItemCount = 1 }]);
+        api.Setup(x => x.GetFeatureTogglesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        api.Setup(x => x.GetAuthorItemsAsync(It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string _, int? _, int? _, CancellationToken ct) =>
+            {
+                renderStarted.Release();
+                await renderRelease.WaitAsync(ct);
+                return new CollectionItemsResponse([], 0);
+            });
+        await using var baseFactory = new TechHubWebFactory("Production");
+        baseFactory.SetConfig("RateLimiting:AuthorPageConcurrency", "1");
+        baseFactory.SetConfig("RateLimiting:AuthorPageQueue", "5");
+        baseFactory.SetConfig("RateLimiting:AuthorPageQueueTimeoutSeconds", "2");
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddScoped(_ => api.Object)));
+        factory.Services.GetRequiredService<SectionCache>().Initialize([
+            new Section("all", "All", "All content", "/all", "All",
+                [new Collection("authors", "Authors", "/all/authors", "Authors", "Authors")])
+        ]);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+
+        try
+        {
+            // Act: the first request holds the slot, the second waits in the queue until the deadline passes.
+            var holdingSlot = GetAuthorPageAsync(factory, "203.0.113.121", timeout.Token);
+            await renderStarted.WaitAsync(timeout.Token);
+            var stopwatch = Stopwatch.StartNew();
+            var waiting = await GetAuthorPageAsync(factory, "203.0.113.122", timeout.Token);
+            stopwatch.Stop();
+            renderRelease.Release();
+            var held = await holdingSlot;
+
+            // Assert
+            waiting.Status.Should().Be(HttpStatusCode.ServiceUnavailable);
+            waiting.RetryAfter.Should().Be(TimeSpan.FromSeconds(10));
+            stopwatch.Elapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(1800), "the request waits for a slot until the queue timeout");
+            stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(8), "the configured timeout applies instead of the ten second default");
+            held.Status.Should().Be(HttpStatusCode.OK);
+        }
+        finally
+        {
+            renderRelease.Release(5);
+        }
+    }
+
+    [Theory]
+    [InlineData("GET")]
+    [InlineData("HEAD")]
+    public async Task DottedAuthor_ColdAuthorListNotLoadedInTime_IsShedWithServiceUnavailable(string method)
+    {
+        // Arrange: the author list never arrives, so the dotted-name check cannot decide within the one second wait.
+        using var release = new SemaphoreSlim(0);
+        using var recorder = new ShedTagRecorder();
+        var api = new Mock<ITechHubApiClient>();
+        api.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()))
+            .Returns(async (CancellationToken _) =>
+            {
+                await release.WaitAsync(CancellationToken.None);
+                return (IReadOnlyList<AuthorSummary>?)[new AuthorSummary { Name = ".NET Team", ItemCount = 1 }];
+            });
+        api.Setup(x => x.GetFeatureTogglesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        await using var baseFactory = new TechHubWebFactory("Production");
+        baseFactory.SetConfig("RateLimiting:AuthorPageQueueTimeoutSeconds", "1");
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddScoped(_ => api.Object)));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = new Uri("https://localhost")
+        });
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.130");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+
+        try
+        {
+            // Act
+            using var request = new HttpRequestMessage(new HttpMethod(method), "/all/authors/.NET%20Team");
+            var stopwatch = Stopwatch.StartNew();
+            using var response = await client.SendAsync(request, timeout.Token);
+            stopwatch.Stop();
+
+            // Assert
+            response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+            response.Headers.RetryAfter?.Delta.Should().Be(TimeSpan.FromSeconds(10));
+            stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(8), "the wait is bounded by the configured timeout");
+            (await recorder.CountTaggedAsync(1)).Should().Be(0, "a 503 caused by a slow author list is a real failure for the failed requests alert");
+        }
+        finally
+        {
+            release.Release();
+        }
+    }
+
+    [Fact]
+    public async Task DottedAuthor_SharedAuthorListFetchFails_IsNotReportedAsBusy()
+    {
+        // Arrange: the shared author list fetch fails with a cancellation of its own (for example an HTTP client timeout).
+        var api = new Mock<ITechHubApiClient>();
+        api.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new TaskCanceledException("The API call timed out."));
+        api.Setup(x => x.GetFeatureTogglesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        await using var baseFactory = new TechHubWebFactory("Production");
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddScoped(_ => api.Object)));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = new Uri("https://localhost")
+        });
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.131");
+
+        // Act
+        using var response = await client.GetAsync("/all/authors/.NET%20Team", TestContext.Current.CancellationToken);
+
+        // Assert
+        api.Verify(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()), Times.Once, "the dotted-name check fetched the author list");
+        response.StatusCode.Should().Be(HttpStatusCode.InternalServerError, "the failure reaches the error handler instead of being reported as busy");
+    }
+
+    [Fact]
+    public async Task AuthorPages_ClientDisconnectsDuringRender_CancelsTheItemFetchAndLetsTheQueuedRequestRender()
+    {
+        // Arrange: one render slot and one queue place; renders pause at their item fetch and honour its cancellation token.
+        using var renderStarted = new SemaphoreSlim(0);
+        using var renderRelease = new SemaphoreSlim(0);
+        var cancelledFetches = 0;
+        var api = new Mock<ITechHubApiClient>();
+        api.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new AuthorSummary { Name = "Test", ItemCount = 1 }]);
+        api.Setup(x => x.GetFeatureTogglesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        api.Setup(x => x.GetAuthorItemsAsync(It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string _, int? _, int? _, CancellationToken ct) =>
+            {
+                renderStarted.Release();
+                try
+                {
+                    await renderRelease.WaitAsync(ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    Interlocked.Increment(ref cancelledFetches);
+                    throw;
+                }
+
+                return new CollectionItemsResponse([], 0);
+            });
+        await using var baseFactory = new TechHubWebFactory("Production");
+        baseFactory.SetConfig("RateLimiting:AuthorPageConcurrency", "1");
+        baseFactory.SetConfig("RateLimiting:AuthorPageQueue", "1");
+        baseFactory.SetConfig("RateLimiting:AuthorPageQueueTimeoutSeconds", "60");
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddScoped(_ => api.Object)));
+        factory.Services.GetRequiredService<SectionCache>().Initialize([
+            new Section("all", "All", "All content", "/all", "All",
+                [new Collection("authors", "Authors", "/all/authors", "Authors", "Authors")])
+        ]);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var disconnect = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+
+        try
+        {
+            // Act: the first client holds the slot, a second one waits in the queue, then the first client disconnects.
+            var leaving = GetAuthorPageAsync(factory, "203.0.113.141", disconnect.Token);
+            await renderStarted.WaitAsync(timeout.Token);
+            var queued = GetAuthorPageAsync(factory, "203.0.113.142", timeout.Token);
+            await disconnect.CancelAsync();
+            await renderStarted.WaitAsync(timeout.Token);
+            var leavingOutcome = await Record.ExceptionAsync(() => leaving);
+            renderRelease.Release();
+            var queuedResult = await queued;
+
+            // Assert
+            leavingOutcome.Should().BeAssignableTo<OperationCanceledException>();
+            cancelledFetches.Should().Be(1, "the disconnect reached the item fetch of the first render");
+            queuedResult.Status.Should().Be(HttpStatusCode.OK, "the queued request rendered after the disconnected one gave its slot back");
+        }
+        finally
+        {
+            renderRelease.Release(5);
+        }
+    }
+
+    [Fact]
+    public void Startup_AuthorPageQueueTimeoutTooLargeForATimer_FailsFast()
+    {
+        // Arrange: a CancelAfter deadline of this many seconds is not allowed by the runtime.
+        using var factory = new TechHubWebFactory("Production");
+        factory.SetConfig("RateLimiting:AuthorPageQueueTimeoutSeconds", "4294968");
+
+        // Act
+        var act = () =>
+        {
+            using var client = factory.CreateClient();
+        };
+
+        // Assert
+        var failure = act.Should().Throw<Exception>().Which;
+        failure.ToString().Should().Contain("AuthorPageQueueTimeoutSeconds");
+    }
+
+    private sealed class ShedTagRecorder : IDisposable
+    {
+        private readonly ConcurrentBag<string?> _tags = [];
+        private readonly ActivityListener _listener;
+
+        public ShedTagRecorder()
+        {
+            _listener = new ActivityListener
+            {
+                ShouldListenTo = source => source.Name == "Microsoft.AspNetCore",
+                Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+                ActivityStopped = activity => _tags.Add(activity.GetTagItem("techhub.load_shed") as string)
+            };
+            ActivitySource.AddActivityListener(_listener);
+        }
+
+        /// <summary>Request activities stop shortly after the response is sent, so wait for them before counting.</summary>
+        public async Task<int> CountTaggedAsync(int expected)
+        {
+            for (var i = 0; i < 50 && _tags.Count(t => t == "author-render") < expected; i++)
+            {
+                await Task.Delay(20, TestContext.Current.CancellationToken);
+            }
+
+            return _tags.Count(t => t == "author-render");
+        }
+
+        public void Dispose() => _listener.Dispose();
+    }
+
+    private static async Task<(HttpStatusCode Status, TimeSpan? RetryAfter)> GetAuthorPageAsync(
+        WebApplicationFactory<Program> factory, string forwardedFor, CancellationToken cancellationToken, string path = "/all/authors/Test")
+    {
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = new Uri("https://localhost")
+        });
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", forwardedFor);
+        using var response = await client.GetAsync(path, cancellationToken);
+        return (response.StatusCode, response.Headers.RetryAfter?.Delta);
     }
 
     // ── Policy wiring ───────────────────────────────────────────────────────

@@ -16,6 +16,7 @@ Tests for the Web project: bUnit component tests (the bulk), plus service, middl
 | `Telemetry/` | Web telemetry filters and Blazor hub noise suppression |
 | `Endpoints/` | RSS proxy endpoint tests, plus tests that boot the real `Program.cs` in memory (`TechHubWebFixture.cs`): `/version`, `/admin/logout`, rate limiting |
 | `Conventions/` | `PageMarkScriptsReadyConventionTests` (every page must inherit `PageComponentBase`) |
+| `RateLimiting/` | `AuthorRenderLimiter` queue behavior (bounded, FIFO, cancelled waiters leave at once) |
 
 ## What to Test
 

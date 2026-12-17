@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Antiforgery;
@@ -9,7 +8,6 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.Http.Resilience;
-using Microsoft.Extensions.Options;
 using Microsoft.Identity.Web;
 using Microsoft.Identity.Web.UI;
 using ModelContextProtocol.Protocol;
@@ -375,6 +373,9 @@ builder.Services.AddHttpClient<ApiHealthCheck>(client =>
 var isLoopbackExempt = builder.Environment.IsDevelopment();
 builder.Services.AddOptions<RateLimitingOptions>()
     .BindConfiguration(RateLimitingOptions.ConfigurationKey);
+// Loaded and validated once when the author limiter is created at startup; see AuthorPageLimitsOptions.Load.
+builder.Services.AddSingleton(sp => AuthorPageLimitsOptions.Load(sp.GetRequiredService<IConfiguration>()));
+builder.Services.AddSingleton<AuthorRenderLimiter>();
 builder.Services.AddRateLimiter(options =>
 {
     // Per-IP fixed-window policy. Loopback exemption is restricted to Development: UseForwardedHeaders
@@ -384,19 +385,12 @@ builder.Services.AddRateLimiter(options =>
     {
         options.AddPolicy(policyName, context =>
         {
+            if (RateLimitExemptions.GetKey(context, isLoopbackExempt) is { } exemptionKey)
+            {
+                return RateLimitPartition.GetNoLimiter(exemptionKey);
+            }
+
             var ip = context.Connection.RemoteIpAddress;
-            if (isLoopbackExempt && ip != null && IPAddress.IsLoopback(ip))
-            {
-                return RateLimitPartition.GetNoLimiter("loopback");
-            }
-
-            // The E2E suite runs from a single runner IP; its secret token (never the IP) is what exempts it.
-            var bypassToken = context.RequestServices.GetRequiredService<IOptionsMonitor<RateLimitingOptions>>().CurrentValue.E2EBypassToken;
-            if (E2ERateLimitBypass.Matches(context, bypassToken))
-            {
-                return RateLimitPartition.GetNoLimiter("e2e-bypass");
-            }
-
             return RateLimitPartition.GetFixedWindowLimiter(
                 partitionKey: ip?.ToString() ?? "unknown",
                 factory: _ => new FixedWindowRateLimiterOptions
@@ -428,7 +422,7 @@ builder.Services.AddRateLimiter(options =>
 
     // Author detail pages render a large author sidebar; bound repeated crawls without
     // consuming the quota needed for the visitor's SignalR connection.
-    AddPerIpPolicy("web-authors", permitLimit: 20, queueLimit: 0);
+    AddPerIpPolicy(AuthorRenderLimiter.PolicyName, permitLimit: 20, queueLimit: 0);
 
     // RSS feed endpoints: stricter limit — bot-targeted content syndication.
     AddPerIpPolicy("web-rss", permitLimit: 20, queueLimit: 0);
@@ -614,6 +608,8 @@ app.UseRateLimiter();
 app.UseWhen(
     ctx => InvalidRouteSegmentMiddleware.IsDottedAuthorPath(ctx.Request.Path.Value),
     branch => branch.UseInvalidRouteSegmentFilter());
+// After the per-IP limit and the dotted-name check, so only requests that will really render wait for a slot.
+app.UseMiddleware<AuthorRenderLimitMiddleware>();
 app.UseAdminTokenValidation();
 app.UseAntiforgery();
 
@@ -638,7 +634,7 @@ app.MapRazorComponents<App>()
         if (endpoint is RouteEndpointBuilder route &&
             string.Equals(route.RoutePattern.RawText, "/all/authors/{authorName}", StringComparison.OrdinalIgnoreCase))
         {
-            endpoint.Metadata.Add(new EnableRateLimitingAttribute("web-authors"));
+            endpoint.Metadata.Add(new EnableRateLimitingAttribute(AuthorRenderLimiter.PolicyName));
         }
     });
 
