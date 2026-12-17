@@ -117,12 +117,12 @@ public class AuthorRenderLimiterTests
             var held = await limiter.AcquireAsync(TestContext.Current.CancellationToken);
             using var cancel = new CancellationTokenSource();
             var waiting = limiter.AcquireAsync(cancel.Token).AsTask();
-            using var start = new Barrier(3);
-            var canceller = Task.Run(() => { start.SignalAndWait(); cancel.Cancel(); }, TestContext.Current.CancellationToken);
-            var releaser = Task.Run(() => { start.SignalAndWait(); held!.Dispose(); }, TestContext.Current.CancellationToken);
+            var go = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var canceller = Task.Run(async () => { await go.Task.WaitAsync(TestContext.Current.CancellationToken); cancel.Cancel(); }, TestContext.Current.CancellationToken);
+            var releaser = Task.Run(async () => { await go.Task.WaitAsync(TestContext.Current.CancellationToken); held!.Dispose(); }, TestContext.Current.CancellationToken);
 
             // Act
-            start.SignalAndWait();
+            go.SetResult();
             await Task.WhenAll(canceller, releaser);
             var outcome = await Record.ExceptionAsync(async () => (await waiting)?.Dispose());
 
