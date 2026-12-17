@@ -38,7 +38,7 @@ internal sealed class AuthorRenderLimitMiddleware
         }
 
         using var lease = await _limiter.AcquireAsync(context.RequestAborted);
-        if (!lease.IsAcquired)
+        if (lease is null)
         {
             // Only this rejection is tagged: the Failed HTTP requests alert (infra/modules/alerts.bicep) ignores it, while
             // a 503 from a slow author list (InvalidRouteSegmentMiddleware) still counts as a failure.
