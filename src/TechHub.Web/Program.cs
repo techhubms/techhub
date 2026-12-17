@@ -372,7 +372,9 @@ builder.Services.AddHttpClient<ApiHealthCheck>(client =>
 // cannot bypass rate limiting in production (UseForwardedHeaders runs before UseRateLimiter).
 var isLoopbackExempt = builder.Environment.IsDevelopment();
 builder.Services.AddOptions<RateLimitingOptions>()
-    .BindConfiguration(RateLimitingOptions.ConfigurationKey);
+    .BindConfiguration(RateLimitingOptions.ConfigurationKey)
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
 builder.Services.AddSingleton<AuthorRenderLimiter>();
 builder.Services.AddRateLimiter(options =>
 {

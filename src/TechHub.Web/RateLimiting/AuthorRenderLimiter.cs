@@ -75,15 +75,21 @@ internal sealed class AuthorRenderLimiter
         }
         catch (OperationCanceledException)
         {
+            bool slotHandedOver;
             lock (_gate)
             {
-                // A slot handed over at the same moment is still ours; otherwise leave the queue right away.
-                if (waiter.Task.IsCompleted)
+                // Leave the queue right away, unless a slot was handed over at the same moment.
+                slotHandedOver = waiter.Task.IsCompleted;
+                if (!slotHandedOver)
                 {
-                    return new Lease(this);
+                    _waiters.Remove(node);
                 }
+            }
 
-                _waiters.Remove(node);
+            if (slotHandedOver)
+            {
+                // The wait was already cancelled or timed out, so pass the slot on instead of rendering for this request.
+                Release();
             }
 
             cancellationToken.ThrowIfCancellationRequested();

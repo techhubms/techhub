@@ -528,6 +528,24 @@ public class RateLimitingTests(DevelopmentWebFixture development, ProductionWebF
         response.StatusCode.Should().Be(HttpStatusCode.InternalServerError, "the failure reaches the error handler instead of being reported as busy");
     }
 
+    [Fact]
+    public void Startup_AuthorPageQueueTimeoutTooLargeForATimer_FailsFast()
+    {
+        // Arrange: a CancelAfter deadline of this many seconds is not allowed by the runtime.
+        using var factory = new TechHubWebFactory("Production");
+        factory.SetConfig("RateLimiting:AuthorPageQueueTimeoutSeconds", "4294968");
+
+        // Act
+        var act = () =>
+        {
+            using var client = factory.CreateClient();
+        };
+
+        // Assert
+        var failure = act.Should().Throw<Exception>().Which;
+        failure.ToString().Should().Contain("AuthorPageQueueTimeoutSeconds");
+    }
+
     private sealed class ShedTagRecorder : IDisposable
     {
         private readonly ConcurrentBag<string?> _tags = [];
