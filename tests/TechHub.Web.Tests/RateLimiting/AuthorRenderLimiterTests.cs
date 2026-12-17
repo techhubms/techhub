@@ -7,7 +7,7 @@ namespace TechHub.Web.Tests.RateLimiting;
 public class AuthorRenderLimiterTests
 {
     private static AuthorRenderLimiter CreateLimiter(int concurrency, int queue, int timeoutSeconds = 60) =>
-        new(Options.Create(new RateLimitingOptions
+        new(Options.Create(new AuthorPageLimitsOptions
         {
             AuthorPageConcurrency = concurrency,
             AuthorPageQueue = queue,

@@ -19,7 +19,7 @@ internal sealed class AuthorRenderLimiter
     private readonly TimeSpan _queueTimeout;
     private int _freeSlots;
 
-    public AuthorRenderLimiter(IOptions<RateLimitingOptions> options)
+    public AuthorRenderLimiter(IOptions<AuthorPageLimitsOptions> options)
     {
         ArgumentNullException.ThrowIfNull(options);
 

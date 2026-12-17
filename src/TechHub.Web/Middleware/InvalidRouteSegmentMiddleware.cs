@@ -151,7 +151,7 @@ public partial class InvalidRouteSegmentMiddleware
         var name = Uri.UnescapeDataString(path[(path.LastIndexOf('/', StringComparison.Ordinal) + 1)..]);
         var cache = context.RequestServices.GetRequiredService<AuthorCache>();
         var apiClient = context.RequestServices.GetRequiredService<ITechHubApiClient>();
-        var limits = context.RequestServices.GetService<IOptions<RateLimitingOptions>>()?.Value ?? new RateLimitingOptions();
+        var limits = context.RequestServices.GetService<IOptions<AuthorPageLimitsOptions>>()?.Value ?? new AuthorPageLimitsOptions();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
         deadline.CancelAfter(limits.AuthorListWait);
         IReadOnlyList<AuthorSummary> authors;
