@@ -318,6 +318,11 @@
         {
             await LoadBatch(1);
         }
+        catch (OperationCanceledException) when (HttpContext?.RequestAborted.IsCancellationRequested == true)
+        {
+            // The client left during the prerender: not a content failure, so no error state or error log
+            throw;
+        }
         catch (Exception ex)
         {
             if (generation == loadGeneration)

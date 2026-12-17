@@ -1,5 +1,8 @@
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Options;
+using TechHub.Core.Models;
 using TechHub.Core.Security;
+using TechHub.Web.RateLimiting;
 using TechHub.Web.Services;
 
 namespace TechHub.Web.Middleware;
@@ -50,9 +53,24 @@ public partial class InvalidRouteSegmentMiddleware
             // bypass the file-probe filter so arbitrary file probes remain rejected.
             if (PathHasFileExtension(path))
             {
-                var allowed = ProbeDetector.IsAuthorDetailPath(path)
-                    ? await IsKnownDottedAuthorAsync(context, path)
-                    : ProbeDetector.IsKnownStaticAssetPath(path);
+                bool allowed;
+                if (ProbeDetector.IsAuthorDetailPath(path))
+                {
+                    var known = await IsKnownDottedAuthorAsync(context, path);
+                    if (known is null)
+                    {
+                        // The author list is not available in time (cold cache, slow API): shed instead of piling up waiters.
+                        await AuthorRenderLimitMiddleware.WriteBusyAsync(context);
+                        return;
+                    }
+
+                    allowed = known.Value;
+                }
+                else
+                {
+                    allowed = ProbeDetector.IsKnownStaticAssetPath(path);
+                }
+
                 if (!allowed)
                 {
                     context.Response.StatusCode = StatusCodes.Status404NotFound;
@@ -122,7 +140,8 @@ public partial class InvalidRouteSegmentMiddleware
         return !string.IsNullOrEmpty(path) && PathHasFileExtension(path) && ProbeDetector.IsAuthorDetailPath(path);
     }
 
-    private static async Task<bool> IsKnownDottedAuthorAsync(HttpContext context, string path)
+    // Null when the author list could not be loaded within the wait limit; the caller then answers 503.
+    private static async Task<bool?> IsKnownDottedAuthorAsync(HttpContext context, string path)
     {
         if (!ProbeDetector.IsAuthorDetailPath(path) || IsProbeRequest(path))
         {
@@ -132,7 +151,19 @@ public partial class InvalidRouteSegmentMiddleware
         var name = Uri.UnescapeDataString(path[(path.LastIndexOf('/', StringComparison.Ordinal) + 1)..]);
         var cache = context.RequestServices.GetRequiredService<AuthorCache>();
         var apiClient = context.RequestServices.GetRequiredService<ITechHubApiClient>();
-        var authors = await cache.GetAsync(apiClient, context.RequestAborted);
+        var limits = context.RequestServices.GetService<IOptions<RateLimitingOptions>>()?.Value ?? new RateLimitingOptions();
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+        deadline.CancelAfter(limits.AuthorListWait);
+        IReadOnlyList<AuthorSummary> authors;
+        try
+        {
+            authors = await cache.GetAsync(apiClient, deadline.Token);
+        }
+        catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
+        {
+            return null;
+        }
+
         return authors.Any(author => string.Equals(author.Name, name, StringComparison.OrdinalIgnoreCase));
     }
 

@@ -27,4 +27,7 @@ internal sealed class RateLimitingOptions
     /// a request at the back of the queue can outlast the client or proxy timeout during an API slowdown.
     /// </summary>
     public int AuthorPageQueueTimeoutSeconds { get; init; } = 10;
+
+    /// <summary>How long a dotted author name request waits for the shared author list before it is answered with 503.</summary>
+    internal TimeSpan AuthorListWait => TimeSpan.FromSeconds(Math.Max(1, AuthorPageQueueTimeoutSeconds));
 }

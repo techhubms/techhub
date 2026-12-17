@@ -40,15 +40,22 @@ internal sealed class AuthorRenderLimitMiddleware
         using var lease = await _limiter.AcquireAsync(context.RequestAborted);
         if (!lease.IsAcquired)
         {
-            // The server is busy; the client is not over its quota, so this is a 503 rather than a 429.
-            // The tag keeps these deliberate rejections out of the Failed HTTP requests alert (infra/modules/alerts.bicep).
-            Activity.Current?.SetTag(LoadShedTag, LoadShedValue);
-            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-            context.Response.Headers.RetryAfter = "10";
-            await context.Response.WriteAsync("The server is busy. Please retry later.", context.RequestAborted);
+            await WriteBusyAsync(context);
             return;
         }
 
         await _next(context);
+    }
+
+    /// <summary>
+    /// Answers 503 with <c>Retry-After</c>: the server is busy, the client is not over its quota, so it is not a 429.
+    /// The tag keeps these deliberate rejections out of the Failed HTTP requests alert (infra/modules/alerts.bicep).
+    /// </summary>
+    internal static async Task WriteBusyAsync(HttpContext context)
+    {
+        Activity.Current?.SetTag(LoadShedTag, LoadShedValue);
+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        context.Response.Headers.RetryAfter = "10";
+        await context.Response.WriteAsync("The server is busy. Please retry later.", context.RequestAborted);
     }
 }

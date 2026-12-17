@@ -291,6 +291,8 @@ public class RateLimitingTests(DevelopmentWebFixture development, ProductionWebF
         await using var baseFactory = new TechHubWebFactory("Production");
         baseFactory.SetConfig("RateLimiting:AuthorPageConcurrency", "2");
         baseFactory.SetConfig("RateLimiting:AuthorPageQueue", "1");
+        // Longer than the test deadline, so only immediate queue-full rejections can produce the two 503s
+        baseFactory.SetConfig("RateLimiting:AuthorPageQueueTimeoutSeconds", "60");
         await using var factory = baseFactory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services => services.AddScoped(_ => api.Object)));
         factory.Services.GetRequiredService<SectionCache>().Initialize([
@@ -415,7 +417,7 @@ public class RateLimitingTests(DevelopmentWebFixture development, ProductionWebF
         await using var baseFactory = new TechHubWebFactory("Production");
         baseFactory.SetConfig("RateLimiting:AuthorPageConcurrency", "1");
         baseFactory.SetConfig("RateLimiting:AuthorPageQueue", "5");
-        baseFactory.SetConfig("RateLimiting:AuthorPageQueueTimeoutSeconds", "1");
+        baseFactory.SetConfig("RateLimiting:AuthorPageQueueTimeoutSeconds", "2");
         await using var factory = baseFactory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services => services.AddScoped(_ => api.Object)));
         factory.Services.GetRequiredService<SectionCache>().Initialize([
@@ -439,12 +441,60 @@ public class RateLimitingTests(DevelopmentWebFixture development, ProductionWebF
             // Assert
             waiting.Status.Should().Be(HttpStatusCode.ServiceUnavailable);
             waiting.RetryAfter.Should().Be(TimeSpan.FromSeconds(10));
-            stopwatch.Elapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(900), "the request waits for a slot until the queue timeout");
+            stopwatch.Elapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(1800), "the request waits for a slot until the queue timeout");
+            stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(8), "the configured timeout applies instead of the ten second default");
             held.Status.Should().Be(HttpStatusCode.OK);
         }
         finally
         {
             renderRelease.Release(5);
+        }
+    }
+
+    [Theory]
+    [InlineData("GET")]
+    [InlineData("HEAD")]
+    public async Task DottedAuthor_ColdAuthorListNotLoadedInTime_IsShedWithServiceUnavailable(string method)
+    {
+        // Arrange: the author list never arrives, so the dotted-name check cannot decide within the one second wait.
+        using var release = new SemaphoreSlim(0);
+        var api = new Mock<ITechHubApiClient>();
+        api.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()))
+            .Returns(async (CancellationToken _) =>
+            {
+                await release.WaitAsync(CancellationToken.None);
+                return (IReadOnlyList<AuthorSummary>?)[new AuthorSummary { Name = ".NET Team", ItemCount = 1 }];
+            });
+        api.Setup(x => x.GetFeatureTogglesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        await using var baseFactory = new TechHubWebFactory("Production");
+        baseFactory.SetConfig("RateLimiting:AuthorPageQueueTimeoutSeconds", "1");
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddScoped(_ => api.Object)));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = new Uri("https://localhost")
+        });
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.130");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+
+        try
+        {
+            // Act
+            using var request = new HttpRequestMessage(new HttpMethod(method), "/all/authors/.NET%20Team");
+            var stopwatch = Stopwatch.StartNew();
+            using var response = await client.SendAsync(request, timeout.Token);
+            stopwatch.Stop();
+
+            // Assert
+            response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+            response.Headers.RetryAfter?.Delta.Should().Be(TimeSpan.FromSeconds(10));
+            stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(8), "the wait is bounded by the configured timeout");
+        }
+        finally
+        {
+            release.Release();
         }
     }
 
