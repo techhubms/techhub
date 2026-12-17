@@ -524,7 +524,8 @@ public class RateLimitingTests(DevelopmentWebFixture development, ProductionWebF
         using var response = await client.GetAsync("/all/authors/.NET%20Team", TestContext.Current.CancellationToken);
 
         // Assert
-        response.StatusCode.Should().NotBe(HttpStatusCode.ServiceUnavailable, "only this request's own wait limit means the server is busy");
+        api.Verify(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()), Times.Once, "the dotted-name check fetched the author list");
+        response.StatusCode.Should().Be(HttpStatusCode.InternalServerError, "the failure reaches the error handler instead of being reported as busy");
     }
 
     private sealed class ShedTagRecorder : IDisposable
