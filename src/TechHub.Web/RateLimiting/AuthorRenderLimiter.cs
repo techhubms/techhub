@@ -40,6 +40,18 @@ internal sealed class AuthorRenderLimiter
         }
     }
 
+    /// <summary>Number of render slots nobody holds or waits for.</summary>
+    internal int FreeSlotCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _freeSlots;
+            }
+        }
+    }
+
     /// <summary>
     /// Waits for a render slot and returns a lease that gives it back when disposed. Returns <c>null</c> when the queue is
     /// full or no slot became free within the queue timeout. Cancelling <paramref name="cancellationToken"/> (the client

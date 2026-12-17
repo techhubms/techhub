@@ -108,6 +108,32 @@ public class AuthorRenderLimiterTests
     }
 
     [Fact]
+    public async Task AcquireAsync_CancelRacesWithSlotHandoff_NeverLosesOrDuplicatesASlot()
+    {
+        // Arrange: many rounds in which the waiter's cancellation and the holder's release happen at the same moment.
+        for (var round = 0; round < 500; round++)
+        {
+            var limiter = CreateLimiter(concurrency: 1, queue: 1);
+            var held = await limiter.AcquireAsync(TestContext.Current.CancellationToken);
+            using var cancel = new CancellationTokenSource();
+            var waiting = limiter.AcquireAsync(cancel.Token).AsTask();
+            using var start = new Barrier(3);
+            var canceller = Task.Run(() => { start.SignalAndWait(); cancel.Cancel(); }, TestContext.Current.CancellationToken);
+            var releaser = Task.Run(() => { start.SignalAndWait(); held!.Dispose(); }, TestContext.Current.CancellationToken);
+
+            // Act
+            start.SignalAndWait();
+            await Task.WhenAll(canceller, releaser);
+            var outcome = await Record.ExceptionAsync(async () => (await waiting)?.Dispose());
+
+            // Assert: whichever side won, nobody keeps the slot and nobody stays queued.
+            outcome.Should().Match<Exception?>(e => e == null || e is OperationCanceledException);
+            limiter.WaitingCount.Should().Be(0);
+            limiter.FreeSlotCount.Should().Be(1, $"round {round} must give the slot back exactly once");
+        }
+    }
+
+    [Fact]
     public async Task Dispose_CalledTwice_ReleasesTheSlotOnlyOnce()
     {
         // Arrange
