@@ -40,6 +40,9 @@ internal sealed class AuthorRenderLimitMiddleware
         using var lease = await _limiter.AcquireAsync(context.RequestAborted);
         if (!lease.IsAcquired)
         {
+            // Only this rejection is tagged: the Failed HTTP requests alert (infra/modules/alerts.bicep) ignores it, while
+            // a 503 from a slow author list (InvalidRouteSegmentMiddleware) still counts as a failure.
+            Activity.Current?.SetTag(LoadShedTag, LoadShedValue);
             await WriteBusyAsync(context);
             return;
         }
@@ -47,13 +50,9 @@ internal sealed class AuthorRenderLimitMiddleware
         await _next(context);
     }
 
-    /// <summary>
-    /// Answers 503 with <c>Retry-After</c>: the server is busy, the client is not over its quota, so it is not a 429.
-    /// The tag keeps these deliberate rejections out of the Failed HTTP requests alert (infra/modules/alerts.bicep).
-    /// </summary>
+    /// <summary>Answers 503 with <c>Retry-After</c>: the server is busy, the client is not over its quota, so it is not a 429.</summary>
     internal static async Task WriteBusyAsync(HttpContext context)
     {
-        Activity.Current?.SetTag(LoadShedTag, LoadShedValue);
         context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
         context.Response.Headers.RetryAfter = "10";
         await context.Response.WriteAsync("The server is busy. Please retry later.", context.RequestAborted);

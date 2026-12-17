@@ -159,7 +159,8 @@ public partial class InvalidRouteSegmentMiddleware
         {
             authors = await cache.GetAsync(apiClient, deadline.Token);
         }
-        catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
+        // Only this request's own deadline counts; a timeout or failure of the shared fetch must reach the error handler.
+        catch (OperationCanceledException ex) when (ex.CancellationToken == deadline.Token && !context.RequestAborted.IsCancellationRequested)
         {
             return null;
         }

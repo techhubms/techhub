@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Text;
@@ -273,6 +274,7 @@ public class RateLimitingTests(DevelopmentWebFixture development, ProductionWebF
     public async Task AuthorPages_OverConcurrencyLimit_AreShedWithServiceUnavailableUntilSlotsFree()
     {
         // Arrange: every author page render pauses at its item fetch until the test releases it.
+        using var recorder = new ShedTagRecorder();
         using var renderStarted = new SemaphoreSlim(0);
         using var renderRelease = new SemaphoreSlim(0);
         var startedRenders = 0;
@@ -330,6 +332,7 @@ public class RateLimitingTests(DevelopmentWebFixture development, ProductionWebF
             results.Count(r => r.Status == HttpStatusCode.OK).Should().Be(3);
             var shed = results.Where(r => r.Status == HttpStatusCode.ServiceUnavailable).ToList();
             shed.Should().HaveCount(2).And.OnlyContain(r => r.RetryAfter == TimeSpan.FromSeconds(10));
+            (await recorder.CountTaggedAsync(2)).Should().Be(2, "render limiter rejections are tagged so the failed requests alert ignores them");
         }
         finally
         {
@@ -458,6 +461,7 @@ public class RateLimitingTests(DevelopmentWebFixture development, ProductionWebF
     {
         // Arrange: the author list never arrives, so the dotted-name check cannot decide within the one second wait.
         using var release = new SemaphoreSlim(0);
+        using var recorder = new ShedTagRecorder();
         var api = new Mock<ITechHubApiClient>();
         api.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>()))
             .Returns(async (CancellationToken _) =>
@@ -491,11 +495,66 @@ public class RateLimitingTests(DevelopmentWebFixture development, ProductionWebF
             response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
             response.Headers.RetryAfter?.Delta.Should().Be(TimeSpan.FromSeconds(10));
             stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(8), "the wait is bounded by the configured timeout");
+            (await recorder.CountTaggedAsync(1)).Should().Be(0, "a 503 caused by a slow author list is a real failure for the failed requests alert");
         }
         finally
         {
             release.Release();
         }
+    }
+
+    [Fact]
+    public async Task DottedAuthor_SharedAuthorListFetchFails_IsNotReportedAsBusy()
+    {
+        // Arrange: the shared author list fetch fails with a cancellation of its own (for example an HTTP client timeout).
+        var api = new Mock<ITechHubApiClient>();
+        api.Setup(x => x.GetAuthorsAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new TaskCanceledException("The API call timed out."));
+        api.Setup(x => x.GetFeatureTogglesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        await using var baseFactory = new TechHubWebFactory("Production");
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddScoped(_ => api.Object)));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = new Uri("https://localhost")
+        });
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.131");
+
+        // Act
+        using var response = await client.GetAsync("/all/authors/.NET%20Team", TestContext.Current.CancellationToken);
+
+        // Assert
+        response.StatusCode.Should().NotBe(HttpStatusCode.ServiceUnavailable, "only this request's own wait limit means the server is busy");
+    }
+
+    private sealed class ShedTagRecorder : IDisposable
+    {
+        private readonly ConcurrentBag<string?> _tags = [];
+        private readonly ActivityListener _listener;
+
+        public ShedTagRecorder()
+        {
+            _listener = new ActivityListener
+            {
+                ShouldListenTo = source => source.Name == "Microsoft.AspNetCore",
+                Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+                ActivityStopped = activity => _tags.Add(activity.GetTagItem("techhub.load_shed") as string)
+            };
+            ActivitySource.AddActivityListener(_listener);
+        }
+
+        /// <summary>Request activities stop shortly after the response is sent, so wait for them before counting.</summary>
+        public async Task<int> CountTaggedAsync(int expected)
+        {
+            for (var i = 0; i < 50 && _tags.Count(t => t == "author-render") < expected; i++)
+            {
+                await Task.Delay(20, TestContext.Current.CancellationToken);
+            }
+
+            return _tags.Count(t => t == "author-render");
+        }
+
+        public void Dispose() => _listener.Dispose();
     }
 
     private static async Task<(HttpStatusCode Status, TimeSpan? RetryAfter)> GetAuthorPageAsync(
