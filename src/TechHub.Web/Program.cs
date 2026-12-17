@@ -373,10 +373,8 @@ builder.Services.AddHttpClient<ApiHealthCheck>(client =>
 var isLoopbackExempt = builder.Environment.IsDevelopment();
 builder.Services.AddOptions<RateLimitingOptions>()
     .BindConfiguration(RateLimitingOptions.ConfigurationKey);
-builder.Services.AddOptions<AuthorPageLimitsOptions>()
-    .BindConfiguration(RateLimitingOptions.ConfigurationKey)
-    .ValidateDataAnnotations()
-    .ValidateOnStart();
+// Loaded and validated once when the author limiter is created at startup; see AuthorPageLimitsOptions.Load.
+builder.Services.AddSingleton(sp => AuthorPageLimitsOptions.Load(sp.GetRequiredService<IConfiguration>()));
 builder.Services.AddSingleton<AuthorRenderLimiter>();
 builder.Services.AddRateLimiter(options =>
 {

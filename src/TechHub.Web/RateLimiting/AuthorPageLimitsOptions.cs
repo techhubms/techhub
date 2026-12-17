@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.Extensions.Options;
 
 namespace TechHub.Web.RateLimiting;
 
@@ -31,4 +32,19 @@ internal sealed class AuthorPageLimitsOptions
 
     /// <summary>How long a dotted author name request waits for the shared author list before it is answered with 503.</summary>
     internal TimeSpan AuthorListWait => TimeSpan.FromSeconds(AuthorPageQueueTimeoutSeconds);
+
+    /// <summary>
+    /// Reads and validates the limits once. This deliberately avoids the options monitor: it subscribes to configuration
+    /// reloads and would validate again on every reload, throwing on the reload thread for a bad value even though
+    /// the limits in use never change.
+    /// </summary>
+    public static IOptions<AuthorPageLimitsOptions> Load(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        var limits = configuration.GetSection(RateLimitingOptions.ConfigurationKey).Get<AuthorPageLimitsOptions>()
+            ?? new AuthorPageLimitsOptions();
+        Validator.ValidateObject(limits, new ValidationContext(limits), validateAllProperties: true);
+        return Options.Create(limits);
+    }
 }
