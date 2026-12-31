@@ -56,6 +56,7 @@ Special pages sit outside this structure: `/`, `/about`, `/mcp`, `/newsletter/*`
 |-------|------|----------------- |
 | OTel trace filter | `src/TechHub.ServiceDefaults/Extensions.cs` | Suppresses spans before they are created |
 | Web-specific trace filter | `src/TechHub.Web/Telemetry/WebTelemetryFilters.cs` | Suppresses Blazor disconnect, bot, /api probes |
+| Crawler blocking | `src/TechHub.Web/Middleware/CrawlerBlockingMiddleware.cs` | Refuses configured crawlers with 403 |
 | Security headers | `src/TechHub.Web/Middleware/SecurityHeadersMiddleware.cs` | Adds XSS/clickjacking headers to all responses |
 | HTTP method filter | `src/TechHub.Web/Middleware/HttpMethodFilterMiddleware.cs` | Rejects disallowed HTTP methods (OPTIONS, PUT, DELETE, PATCH, etc.) with 405 |
 | MCP origin validation | `src/TechHub.Web/Middleware/McpOriginValidationMiddleware.cs` | Rejects `/mcp` requests with an untrusted `Origin` (403) |
@@ -77,8 +78,10 @@ Every HTTP request passes through these stages in order. A stage that produces a
 |---|-------|-----------------|-----------------|
 | 0 | Telemetry filter | `ServiceDefaultsExtensions` + `WebTelemetryFilters` | No Activity span created (suppress before the fact) |
 | 1a | Forwarded headers | `UseForwardedHeaders` | Sets real client IP from `X-Forwarded-For` |
-| 1b | Exception handler | `UseExceptionHandler` (non-dev) | Catches unhandled exceptions, renders `/Error` |
-| 1c | Status code pages | `UseStatusCodePagesWithReExecute` | Re-executes empty 4xx responses at `/not-found`, except HEAD and `/_blazor` |
+| 1b | Crawler blocking | `CrawlerBlockingMiddleware` | **403** for user agents in `CrawlerBlocking:UserAgents`, except for `/robots.txt` |
+| 1c | Response compression | `UseResponseCompression` | Compresses pages, feeds and the sitemap when the client accepts it; not for admin, sign-in and `/_blazor` paths |
+| 1d | Exception handler | `UseExceptionHandler` (non-dev) | Catches unhandled exceptions, renders `/Error` |
+| 1e | Status code pages | `UseStatusCodePagesWithReExecute` | Re-executes empty 4xx responses at `/not-found`, except HEAD and `/_blazor` |
 | 2a | HSTS | `UseHsts` (non-dev) | Adds `Strict-Transport-Security` header |
 | 2b | Security headers | `SecurityHeadersMiddleware` | Adds CSP, X-Frame-Options, etc. via `OnStarting` |
 | 2c | HTTP method filter | `HttpMethodFilterMiddleware` | **405** for OPTIONS/PUT/DELETE/PATCH/CONNECT/TRACE and POST outside the allowed paths |
@@ -106,7 +109,10 @@ Every HTTP request passes through these stages in order. A stage that produces a
 ```mermaid
 flowchart TD
     REQ[HTTP Request] --> FH[ForwardedHeaders\nResolve real client IP]
-    FH --> EXC[UseExceptionHandler\nnon-dev only]
+    FH --> CRAWL{CrawlerBlockingMiddleware\nBlocked user agent?}
+    CRAWL -->|Yes| R403C[403 Forbidden]
+    CRAWL -->|No| COMP[UseResponseCompression\nexcluding admin, sign-in, /_blazor]
+    COMP --> EXC[UseExceptionHandler\nnon-dev only]
     EXC --> SCP[UseStatusCodePagesWithReExecute\nexcluding /_blazor]
     SCP --> HSTS["UseHsts (non-dev)\nStrict-Transport-Security"]
     HSTS --> SEC[SecurityHeadersMiddleware\nRegister OnStarting callback]
@@ -175,6 +181,16 @@ Because `IsKnownStaticAssetOrExtensionless` returns `true` for any path with no 
 ### Forwarded Headers
 
 `UseForwardedHeaders` trusts `X-Forwarded-For` and `X-Forwarded-Proto` from the Azure App Service reverse proxy. `KnownIPNetworks` and `KnownProxies` are both cleared because the proxy IPs are internal and dynamic. This must run first so that `RemoteIpAddress` reflects the real client IP before rate limiting partitions by it.
+
+### Crawler Blocking
+
+`CrawlerBlockingMiddleware` answers **403** with a one-line text to every request whose `User-Agent` contains one of the names in `CrawlerBlocking:UserAgents` (`appsettings.json`). It is for crawlers that cause a lot of traffic, bring no visitors and do not reliably follow [robots.txt](#robotstxt); `robots.txt` itself stays readable for them. It runs before the status code pages, so a blocked crawler does not get the full not-found page. A crawler that pretends to be a browser cannot be recognized this way; the [rate limits](#rate-limiting) are the only protection against those.
+
+### Response Compression
+
+Rendered pages, feeds and the sitemap are compressed (Brotli or gzip) when the client accepts it. Outgoing traffic is billed, and pages shrink to between 30% and 50% of their size. Static assets are not affected, because `MapStaticAssets` serves versions that were compressed at build time.
+
+Compressing HTTPS responses can leak a secret when a page contains both that secret and text the attacker controls (the BREACH attack). Admin and sign-in paths are therefore never compressed. Public pages contain no fixed secrets: the antiforgery token and the Blazor state are encrypted with a new value on every response. Keep that in mind when adding a secret or personal data to a public page. The Blazor hub (`/_blazor`) is left out because its WebSocket has its own compression.
 
 ### Exception Handler
 
@@ -567,7 +583,10 @@ The practical consequence: any extension-less path whose first segment matches `
 | `/version` | Deployment version probe |
 | `/not-found` | 404 error page |
 | `/Error` | ASP.NET error handler page |
+| `/all/authors` | Author pages only list content that the section pages list too. There are thousands of them, and crawlers caused most of the site's page traffic there |
 | `/admin` | Admin section |
+
+Crawlers that are [blocked by the server](#crawler-blocking) are also listed with `Disallow: /`.
 
 The file also points crawlers to `https://tech.hub.ms/sitemap.xml`.
 
@@ -581,6 +600,7 @@ The file also points crawlers to `https://tech.hub.ms/sitemap.xml`.
 | URL normalization middleware | [src/TechHub.Web/Middleware/UrlNormalizationMiddleware.cs](../src/TechHub.Web/Middleware/UrlNormalizationMiddleware.cs) |
 | Invalid segment filter | [src/TechHub.Web/Middleware/InvalidRouteSegmentMiddleware.cs](../src/TechHub.Web/Middleware/InvalidRouteSegmentMiddleware.cs) |
 | Static file cache middleware | [src/TechHub.Web/Middleware/StaticFilesCacheMiddleware.cs](../src/TechHub.Web/Middleware/StaticFilesCacheMiddleware.cs) |
+| Crawler blocking middleware | [src/TechHub.Web/Middleware/CrawlerBlockingMiddleware.cs](../src/TechHub.Web/Middleware/CrawlerBlockingMiddleware.cs) |
 | Security headers middleware | [src/TechHub.Web/Middleware/SecurityHeadersMiddleware.cs](../src/TechHub.Web/Middleware/SecurityHeadersMiddleware.cs) |
 | Admin token validation | [src/TechHub.Web/Middleware/AdminTokenValidationMiddleware.cs](../src/TechHub.Web/Middleware/AdminTokenValidationMiddleware.cs) |
 | Probe detector (shared) | [src/TechHub.Core/Security/ProbeDetector.cs](../src/TechHub.Core/Security/ProbeDetector.cs) |

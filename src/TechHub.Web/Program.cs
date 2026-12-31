@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Identity.Web;
@@ -91,6 +92,18 @@ builder.Services.AddHsts(options =>
     options.IncludeSubDomains = true;
     options.Preload = true;
 });
+
+// Compresses rendered pages, feeds and the sitemap; static assets are already compressed at build time.
+// EnableForHttps is safe here (BREACH): the admin and sign-in paths are left out in the pipeline below, and the
+// antiforgery token and circuit state in public pages are encrypted with a new value on every response.
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.MimeTypes = [.. ResponseCompressionDefaults.MimeTypes, "application/rss+xml"];
+});
+
+builder.Services.AddOptions<CrawlerBlockingOptions>()
+    .BindConfiguration(CrawlerBlockingOptions.ConfigurationKey);
 
 // Add services to the container.
 builder.Services.AddRazorComponents()
@@ -534,6 +547,18 @@ var forwardedHeadersOptions = new ForwardedHeadersOptions
 forwardedHeadersOptions.KnownIPNetworks.Clear();
 forwardedHeadersOptions.KnownProxies.Clear();
 app.UseForwardedHeaders(forwardedHeadersOptions);
+
+// Before the status code pages, so a blocked crawler gets a short answer instead of the full not-found page.
+app.UseMiddleware<CrawlerBlockingMiddleware>();
+
+// Wraps everything that writes a body. Admin and sign-in responses can hold secrets next to request input,
+// and the Blazor hub has its own compression.
+app.UseWhen(
+    ctx => !ctx.Request.Path.StartsWithSegments("/admin", StringComparison.OrdinalIgnoreCase) &&
+        !ctx.Request.Path.StartsWithSegments("/MicrosoftIdentity", StringComparison.OrdinalIgnoreCase) &&
+        !ctx.Request.Path.StartsWithSegments("/signin-oidc", StringComparison.OrdinalIgnoreCase) &&
+        !ctx.Request.Path.StartsWithSegments("/_blazor", StringComparison.OrdinalIgnoreCase),
+    branch => branch.UseResponseCompression());
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())

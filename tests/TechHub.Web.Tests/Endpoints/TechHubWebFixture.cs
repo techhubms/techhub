@@ -145,6 +145,7 @@ public sealed class StubApiHandler : HttpMessageHandler
             "/api/sections" => Ok("[]", "application/json"),
             "/api/sections/github-copilot/timeline" => Ok("[]", "application/json"),
             "/api/rss/all" => Ok("<rss version=\"2.0\"><channel><title>Tech Hub</title></channel></rss>", "application/rss+xml"),
+            "/api/sitemap" => Ok("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"></urlset>", "application/xml"),
             _ => NotFound()
         });
     }
