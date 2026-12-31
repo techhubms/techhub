@@ -18,7 +18,9 @@ public static class ApiTelemetryFilters
         ArgumentNullException.ThrowIfNull(activity);
         ArgumentNullException.ThrowIfNull(response);
 
+        // The status is also checked on the activity: a request that fails after its headers were sent still reports 200.
         if (response.StatusCode < StatusCodes.Status500InternalServerError
+            && activity.Status != ActivityStatusCode.Error
             && ActivityContext.TryParse(response.HttpContext.Request.Headers.TraceParent, null, out var caller)
             && !caller.TraceFlags.HasFlag(ActivityTraceFlags.Recorded))
         {

@@ -36,4 +36,21 @@ public class ApiTelemetryFiltersTests
         // Assert
         activity.ActivityTraceFlags.HasFlag(ActivityTraceFlags.Recorded).Should().Be(expectedKept);
     }
+
+    [Fact]
+    public void SuppressIfCallerNotRecorded_FailedAfterHeadersWereSent_KeepsTheTrace()
+    {
+        // Arrange
+        var context = new DefaultHttpContext();
+        context.Request.Headers.TraceParent = NotRecorded;
+        context.Response.StatusCode = StatusCodes.Status200OK;
+        using var activity = new Activity("GET /api/sections") { ActivityTraceFlags = ActivityTraceFlags.Recorded };
+        activity.SetStatus(ActivityStatusCode.Error);
+
+        // Act
+        ApiTelemetryFilters.SuppressIfCallerNotRecorded(activity, context.Response);
+
+        // Assert
+        activity.ActivityTraceFlags.HasFlag(ActivityTraceFlags.Recorded).Should().BeTrue();
+    }
 }
