@@ -11,7 +11,7 @@ public static class ApiTelemetryFilters
     /// Response enricher that drops the trace of a request when the caller did not record its own trace, which it says
     /// in the <c>traceparent</c> header. The Web frontend does not record page views by crawlers; without this, the API
     /// still logs every call those page views make, because the Azure Monitor sampler ignores the caller's decision.
-    /// Server errors are always kept, so crawler traffic can still reveal a broken endpoint.
+    /// Server errors are not dropped here, so crawler traffic can still reveal a broken endpoint.
     /// </summary>
     public static void SuppressIfCallerNotRecorded(Activity activity, HttpResponse response)
     {

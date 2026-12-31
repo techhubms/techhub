@@ -5,7 +5,7 @@ namespace TechHub.Web.Telemetry;
 
 /// <summary>
 /// OpenTelemetry activity processor that keeps Blazor activities without diagnostic value out of the
-/// trace export pipeline: <em>failed</em> Blazor Server hub method calls and successful component routes.
+/// trace export pipeline: <em>failed</em> Blazor Server hub method calls and the component routes of page requests.
 ///
 /// <para>
 /// When the client has already disconnected (navigated away, closed the tab), the server still
@@ -25,7 +25,8 @@ namespace TechHub.Web.Telemetry;
 /// <para>
 /// Blazor also emits a <c>Route {template} -&gt; {component}</c> activity for every page view. It covers
 /// only the route lookup (about 0.01 ms) and repeats the request that is already recorded. It is a separate
-/// trace, so it is even created for crawler requests that the trace filter skips. Failed ones are kept.
+/// trace, so it is even created for crawler requests that the trace filter skips. Failed ones are kept, and
+/// so are those with a circuit ID: navigating inside an open circuit sends no page request to repeat.
 /// </para>
 ///
 /// <para>
@@ -45,17 +46,19 @@ internal sealed class BlazorNoiseSuppressor : BaseProcessor<Activity>
 
     private const string ComponentsSourceName = "Microsoft.AspNetCore.Components";
     private const string RoutePrefix = "Route ";
+    private const string CircuitIdTag = "aspnetcore.components.circuit.id";
 
     public override void OnEnd(Activity activity)
     {
         var failed = activity.Status == ActivityStatusCode.Error;
         var isFailedHubCall = failed
             && activity.DisplayName.StartsWith(ComponentHubPrefix, StringComparison.Ordinal);
-        var isSuccessfulRoute = !failed
+        var isRouteOfPageRequest = !failed
             && activity.Source.Name == ComponentsSourceName
-            && activity.DisplayName.StartsWith(RoutePrefix, StringComparison.Ordinal);
+            && activity.DisplayName.StartsWith(RoutePrefix, StringComparison.Ordinal)
+            && activity.GetTagItem(CircuitIdTag) is null;
 
-        if (isFailedHubCall || isSuccessfulRoute)
+        if (isFailedHubCall || isRouteOfPageRequest)
         {
             activity.ActivityTraceFlags &= ~ActivityTraceFlags.Recorded;
         }

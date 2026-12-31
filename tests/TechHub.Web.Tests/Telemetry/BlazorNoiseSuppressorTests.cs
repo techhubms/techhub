@@ -96,10 +96,12 @@ public class BlazorNoiseSuppressorTests
     // ─── Component route activities repeat the page request ─────────────────
 
     [Theory]
-    [InlineData("Route /ai -> TechHub.Web.Components.Pages.SectionCollection", ActivityStatusCode.Unset, false)]
-    [InlineData("Route /ai -> TechHub.Web.Components.Pages.SectionCollection", ActivityStatusCode.Error, true)]
-    [InlineData("Event onclick -> TechHub.Web.Components.SubNav", ActivityStatusCode.Unset, true)]
-    public void OnEnd_ComponentsActivity_OnlyDropsSuccessfulRoutes(string displayName, ActivityStatusCode statusCode, bool expectedKept)
+    [InlineData("Route /ai -> TechHub.Web.Components.Pages.SectionCollection", ActivityStatusCode.Unset, null, false)]
+    [InlineData("Route /ai -> TechHub.Web.Components.Pages.SectionCollection", ActivityStatusCode.Error, null, true)]
+    [InlineData("Route /ai -> TechHub.Web.Components.Pages.SectionCollection", ActivityStatusCode.Unset, "circuit-1", true)]
+    [InlineData("Event onclick -> TechHub.Web.Components.SubNav", ActivityStatusCode.Unset, null, true)]
+    public void OnEnd_ComponentsActivity_OnlyDropsSuccessfulRoutesOfPageRequests(
+        string displayName, ActivityStatusCode statusCode, string? circuitId, bool expectedKept)
     {
         var suppressor = new BlazorNoiseSuppressor();
         using var source = new ActivitySource("Microsoft.AspNetCore.Components");
@@ -111,6 +113,7 @@ public class BlazorNoiseSuppressorTests
         ActivitySource.AddActivityListener(listener);
         using var activity = source.StartActivity(displayName)!;
         activity.SetStatus(statusCode);
+        activity.SetTag("aspnetcore.components.circuit.id", circuitId);
 
         suppressor.OnEnd(activity);
 

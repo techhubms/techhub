@@ -150,9 +150,11 @@ Log Analytics charges per GB after the first 5 GB a month, and most page views c
 
 | Left out | Why | Where |
 |---|---|---|
-| API calls made for a page view that Web does not record | The Azure Monitor sampler in the API ignores the caller's decision, so the calls for every crawler page view were still logged. The API now follows the `traceparent` header. Responses with status 500 or higher are always kept | `ApiTelemetryFilters.SuppressIfCallerNotRecorded` |
-| Successful `Route ... -> ...` dependencies | Blazor emits one per page view. It repeats the recorded request and only measures the route lookup | `BlazorNoiseSuppressor` |
+| API calls made for a page view that Web does not record | The Azure Monitor sampler in the API ignores the caller's decision, so the calls for every crawler page view were still logged. The API now follows the `traceparent` header. Responses with status 500 or higher are not dropped by this rule | `ApiTelemetryFilters.SuppressIfCallerNotRecorded` |
+| Successful `Route ... -> ...` dependencies of page requests | Blazor emits one per page view. It repeats the recorded request and only measures the route lookup. Navigation inside an open circuit is kept, because it has no page request | `BlazorNoiseSuppressor` |
 | The `_APPRESOURCEPREVIEW_` metric | An always-zero record sent with every export batch | `OTEL_DOTNET_AZURE_MONITOR_ENABLE_RESOURCE_METRICS` |
+
+Under heavy load the Azure Monitor sampler can also leave out requests, before the response status is known. If it leaves out a Web request, the API calls of that request are left out too.
 
 Request metrics (`http.server.request.duration`) are not filtered, so total traffic including crawlers stays visible there.
 
@@ -251,7 +253,7 @@ The MCP server at `/mcp` emits two kinds of signals, both exported through the r
 - [CircuitCountHandler.cs](../src/TechHub.Web/Services/CircuitCountHandler.cs) - Open and connected Blazor circuit counts
 - [Extensions.cs](../src/TechHub.ServiceDefaults/Extensions.cs) (`ConfigureOpenTelemetry`) - Inline `options.Filter` excludes health probes and scanner probes via `ProbeDetector.IsProbeRequest()` before any span is created
 - [WebTelemetryFilters.cs](../src/TechHub.Web/Telemetry/WebTelemetryFilters.cs) - Web-specific trace filters: suppresses `/_blazor/disconnect` 499s, bot requests, and clears `ActivityTraceFlags.Recorded` for 404/405 responses via `SuppressIfClientError`
-- [BlazorNoiseSuppressor.cs](../src/TechHub.Web/Telemetry/BlazorNoiseSuppressor.cs) - Drops failed hub calls and successful component route activities
+- [BlazorNoiseSuppressor.cs](../src/TechHub.Web/Telemetry/BlazorNoiseSuppressor.cs) - Drops failed hub calls and the component route activities of page requests
 - [ApiTelemetryFilters.cs](../src/TechHub.Api/Telemetry/ApiTelemetryFilters.cs) - Drops API calls for page views that Web does not record
 - [McpTelemetry.cs](../src/TechHub.Web/MCP/McpTelemetry.cs) - MCP content metrics and activity source
 - [App.razor](../src/TechHub.Web/Components/App.razor) - Browser SDK and GA4 script injection
