@@ -281,8 +281,9 @@ public class AuthorsTests : BunitContext
         cut.WaitForState(() => cut.FindAll(".author-sidebar-link").Count > 0);
         cut.Find(".author-filter-input").Input("Author 125");
 
-        cut.FindAll(".author-sidebar-link").Should().ContainSingle()
-            .Which.TextContent.Should().Contain("Author 125");
+        // Input() does not wait for the renderer when it is still busy, so wait for the filtered list
+        cut.WaitForAssertion(() => cut.FindAll(".author-sidebar-link").Should().ContainSingle()
+            .Which.TextContent.Should().Contain("Author 125"), TimeSpan.FromSeconds(10));
     }
 
     [Fact]

@@ -455,6 +455,7 @@ if ($isProduction) {
     $identityResourceGroup = 'rg-techhub-prod'
     $trustName = 'techhub-web-managed-identity'
     $trustIssuer = "https://login.microsoftonline.com/$tenantId/v2.0"
+    $trustAudience = 'api://AzureADTokenExchange'
 
     Write-Step "Trusting managed identity '$identityName'"
 
@@ -472,7 +473,8 @@ if ($isProduction) {
 
     $trust = @($trustsJson | ConvertFrom-Json) | Where-Object { $_.name -eq $trustName }
 
-    if ($trust -and $trust.subject -ceq $principalId -and $trust.issuer -ceq $trustIssuer) {
+    # Entra ID only accepts the managed identity's token when issuer, subject and audience all match
+    if ($trust -and $trust.issuer -ceq $trustIssuer -and $trust.subject -ceq $principalId -and @($trust.audiences) -ccontains $trustAudience) {
         Write-Ok "Already trusted — no change needed"
     }
     else {
@@ -483,7 +485,7 @@ if ($isProduction) {
                 issuer      = $trustIssuer
                 subject     = "$principalId"
                 description = "Lets the Web app sign in to Entra ID as $identityName, without a client secret"
-                audiences   = @('api://AzureADTokenExchange')
+                audiences   = @($trustAudience)
             } | ConvertTo-Json | Set-Content -Path $trustFile.FullName -Encoding utf8
 
             if ($trust) {

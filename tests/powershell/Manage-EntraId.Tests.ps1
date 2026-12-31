@@ -296,7 +296,7 @@ Describe "Manage-EntraId" {
         }
 
         It "Changes nothing when the identity is already trusted" {
-            Add-CliRule $cli 'az' '^az ad app federated-credential list' '[{"name":"techhub-web-managed-identity","issuer":"https://login.microsoftonline.com/tenant-123/v2.0","subject":"principal-123"}]' -First
+            Add-CliRule $cli 'az' '^az ad app federated-credential list' '[{"name":"techhub-web-managed-identity","issuer":"https://login.microsoftonline.com/tenant-123/v2.0","subject":"principal-123","audiences":["api://AzureADTokenExchange"]}]' -First
 
             $result = Invoke-ScriptUnderTest $scriptPath @{ Environment = 'production' }
 
@@ -304,14 +304,20 @@ Describe "Manage-EntraId" {
             @(Get-CliCalls $cli '^az ad app federated-credential (create|update)') | Should -BeNullOrEmpty
         }
 
-        It "Updates the trust when the identity was recreated" {
-            Add-CliRule $cli 'az' '^az ad app federated-credential list' '[{"name":"techhub-web-managed-identity","issuer":"https://login.microsoftonline.com/tenant-123/v2.0","subject":"old-principal"}]' -First
+        It "Updates the trust when its <Field> is wrong" -ForEach @(
+            @{ Field = 'subject'; Trust = '{"name":"techhub-web-managed-identity","issuer":"https://login.microsoftonline.com/tenant-123/v2.0","subject":"old-principal","audiences":["api://AzureADTokenExchange"]}' }
+            @{ Field = 'issuer'; Trust = '{"name":"techhub-web-managed-identity","issuer":"https://login.microsoftonline.com/other/v2.0","subject":"principal-123","audiences":["api://AzureADTokenExchange"]}' }
+            @{ Field = 'audience'; Trust = '{"name":"techhub-web-managed-identity","issuer":"https://login.microsoftonline.com/tenant-123/v2.0","subject":"principal-123","audiences":["api://other"]}' }
+        ) {
+            Add-CliRule $cli 'az' '^az ad app federated-credential list' "[$Trust]" -First
 
             $result = Invoke-ScriptUnderTest $scriptPath @{ Environment = 'production' }
 
             $result.ExitCode | Should -Be 0
             @(Get-CliCalls $cli '^az ad app federated-credential update --id client-123 --federated-credential-id techhub-web-managed-identity') | Should -HaveCount 1
+            $capturedParameters.Json.issuer | Should -Be 'https://login.microsoftonline.com/tenant-123/v2.0'
             $capturedParameters.Json.subject | Should -Be 'principal-123'
+            $capturedParameters.Json.audiences | Should -Be @('api://AzureADTokenExchange')
         }
 
         It "Removes only expired client secrets with -RemoveExpired" {
