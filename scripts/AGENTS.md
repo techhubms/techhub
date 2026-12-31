@@ -93,7 +93,7 @@ See [docs/repository-structure.md](../docs/repository-structure.md) for the comp
 
 ### Identity, secrets, and certificates
 
-- **Manage-EntraId.ps1**: Creates or rotates the Entra ID app registration (localhost, staging, production). See [docs/admin-authentication.md](../docs/admin-authentication.md).
+- **Manage-EntraId.ps1**: Creates the Entra ID app registration and rotates its secret (localhost, staging) or lets it trust the managed identity (production). See [docs/admin-authentication.md](../docs/admin-authentication.md).
 - **Assign-AdminUsers.ps1**: Idempotently assigns the admin users to the Entra ID enterprise app. The user list is in the script.
 - **Setup-OidcAuthentication.ps1**: Configures GitHub Actions OIDC federated credentials and the repository variables.
 - **Sync-KeyVaultSecrets.ps1**: Writes application secrets from environment variables to Key Vault. Called by `Deploy-Infrastructure.ps1`.

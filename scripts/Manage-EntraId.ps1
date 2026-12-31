@@ -10,13 +10,15 @@
     On first run (no existing app registration):
     1. Creates app registration with OIDC redirect URIs for the target environment
     2. Exposes an API scope (Admin.Access) on the app registration
-    3. Creates a client secret
+    3. Localhost/staging: creates a client secret.
+       Production: trusts the managed identity id-techhub-prod (federated credential), so there is no secret that can expire
     4. Creates a service principal (enterprise app) with "assignment required" enabled
     5. Assigns the current user to the enterprise app (localhost only)
 
     On subsequent runs (app registration already exists):
     1. Verifies the app registration
-    2. Creates a new client secret (appended — old secrets remain valid for overlap)
+    2. Localhost/staging: creates a new client secret (appended — old secrets remain valid for overlap).
+       Production: restores the trust if it is missing or points at another identity
     3. Optionally cleans up expired secrets
 
     Deployment SP Key Vault roles (staging/production only):
@@ -35,7 +37,7 @@
     Secret delivery:
     - localhost:   Prints values to the console for manual configuration
     - staging:     Updates GitHub Actions environment secret
-    - production:  Updates GitHub Actions environment secret
+    - production:  No secret; the Web app signs in with its managed identity
 
 .PARAMETER Environment
     Target environment. Determines redirect URIs and secret delivery method.
@@ -50,19 +52,19 @@
     Port number for the local Web app (HTTPS). Only used for localhost. Defaults to 5003.
 
 .PARAMETER SecretExpiryDays
-    Number of days until the client secret expires. Defaults to 90 for localhost, 180 for staging/production.
+    Number of days until the client secret expires. Defaults to 90 for localhost, 180 for staging. Not used for production.
 
 .PARAMETER SkipUserAssignment
     Skip adding the current user to the enterprise app on first run.
 
 .PARAMETER RemoveExpired
-    Remove all expired client secrets after creating the new one.
+    Remove all expired client secrets.
 
 .PARAMETER GitHubSecretName
-    Name of the GitHub Actions secret. Defaults to 'AZURE_AD_CLIENT_SECRET'.
+    Name of the GitHub Actions secret (staging only). Defaults to 'AZURE_AD_CLIENT_SECRET'.
 
 .PARAMETER GitHubRepo
-    GitHub repository in 'owner/repo' format. Defaults to the current repo.
+    GitHub repository in 'owner/repo' format (staging only). Defaults to the current repo.
 
 .PARAMETER DeploymentSpObjectId
     Object ID of the GitHub Actions deployment service principal (sp-techhubms).
@@ -81,7 +83,7 @@
 
 .EXAMPLE
     ./scripts/Manage-EntraId.ps1 -Environment production -RemoveExpired
-    Rotate production secret and clean up expired secrets.
+    Create or repair the production app registration and its trust in the managed identity, and clean up expired secrets.
 #>
 
 param(
@@ -136,6 +138,7 @@ if (-not $PSBoundParameters.ContainsKey('SecretExpiryDays')) {
 }
 
 $isLocalhost = $Environment -eq 'localhost'
+$isProduction = $Environment -eq 'production'
 
 # ============================================================================
 # HELPERS
@@ -176,7 +179,7 @@ Write-Host "===============================================================" -Fo
 Write-Host "  TechHub Entra ID Management" -ForegroundColor White
 Write-Host "  Environment      : $Environment" -ForegroundColor Gray
 Write-Host "  Display Name     : $DisplayName" -ForegroundColor Gray
-Write-Host "  Secret Expiry    : $SecretExpiryDays days" -ForegroundColor Gray
+Write-Host "  Credential       : $(if ($isProduction) { 'managed identity (no client secret)' } else { "client secret, expires in $SecretExpiryDays days" })" -ForegroundColor Gray
 if ($isLocalhost) {
     Write-Host "  Web Port         : $WebPort" -ForegroundColor Gray
 }
@@ -201,8 +204,8 @@ $accountInfo = $account | ConvertFrom-Json
 $tenantId = $accountInfo.tenantId
 Write-Ok "Azure CLI authenticated (tenant: $tenantId)"
 
-# For staging/production, verify GitHub CLI is ready
-if (-not $isLocalhost) {
+# Only staging writes a GitHub secret, so only staging needs the GitHub CLI
+if ($Environment -eq 'staging') {
     $null = gh auth status 2>&1
     if ($LASTEXITCODE -ne 0) {
         Write-Fail "Not logged in to GitHub CLI. Run 'gh auth login' first."
@@ -444,6 +447,67 @@ if ($isNewApp) {
 }
 
 # ============================================================================
+# TRUST THE MANAGED IDENTITY (production)
+# ============================================================================
+
+if ($isProduction) {
+    $identityName = 'id-techhub-prod'
+    $identityResourceGroup = 'rg-techhub-prod'
+    $trustName = 'techhub-web-managed-identity'
+    $trustIssuer = "https://login.microsoftonline.com/$tenantId/v2.0"
+
+    Write-Step "Trusting managed identity '$identityName'"
+
+    $principalId = az identity show --name $identityName --resource-group $identityResourceGroup --query principalId -o tsv
+    if ($LASTEXITCODE -ne 0) {
+        Write-Fail "Could not find managed identity '$identityName' in '$identityResourceGroup'"
+        exit 1
+    }
+
+    $trustsJson = az ad app federated-credential list --id $clientId -o json
+    if ($LASTEXITCODE -ne 0) {
+        Write-Fail "Failed to list federated credentials"
+        exit 1
+    }
+
+    $trust = @($trustsJson | ConvertFrom-Json) | Where-Object { $_.name -eq $trustName }
+
+    if ($trust -and $trust.subject -ceq $principalId -and $trust.issuer -ceq $trustIssuer) {
+        Write-Ok "Already trusted — no change needed"
+    }
+    else {
+        $trustFile = New-TemporaryFile
+        try {
+            @{
+                name        = $trustName
+                issuer      = $trustIssuer
+                subject     = "$principalId"
+                description = "Lets the Web app sign in to Entra ID as $identityName, without a client secret"
+                audiences   = @('api://AzureADTokenExchange')
+            } | ConvertTo-Json | Set-Content -Path $trustFile.FullName -Encoding utf8
+
+            if ($trust) {
+                $trustOutput = az ad app federated-credential update --id $clientId --federated-credential-id $trustName --parameters $trustFile.FullName 2>&1
+            }
+            else {
+                $trustOutput = az ad app federated-credential create --id $clientId --parameters $trustFile.FullName 2>&1
+            }
+
+            if ($LASTEXITCODE -ne 0) {
+                Write-Fail "Failed to save federated credential '$trustName'"
+                Write-Host $trustOutput -ForegroundColor Red
+                exit 1
+            }
+        }
+        finally {
+            Remove-Item $trustFile.FullName -Force
+        }
+
+        Write-Ok "Federated credential '$trustName' saved (subject: $principalId)"
+    }
+}
+
+# ============================================================================
 # LIST CURRENT SECRETS
 # ============================================================================
 
@@ -464,33 +528,35 @@ $expiredCount = @($credentials | Where-Object { [datetime]$_.endDateTime -le $no
 Write-Detail "Active secrets: $activeCount, Expired: $expiredCount"
 
 # ============================================================================
-# CREATE NEW CLIENT SECRET (always appended — old secrets stay valid)
+# CREATE NEW CLIENT SECRET (localhost/staging; always appended — old secrets stay valid)
 # ============================================================================
 
-Write-Step "Creating new client secret (expires in $SecretExpiryDays days)"
+if (-not $isProduction) {
+    Write-Step "Creating new client secret (expires in $SecretExpiryDays days)"
 
-$endDate = $now.AddDays($SecretExpiryDays).ToString("yyyy-MM-ddTHH:mm:ssZ")
-$secretDisplayName = "TechHub $Environment $(Get-Date -Format 'yyyy-MM-dd')"
+    $endDate = $now.AddDays($SecretExpiryDays).ToString("yyyy-MM-ddTHH:mm:ssZ")
+    $secretDisplayName = "TechHub $Environment $(Get-Date -Format 'yyyy-MM-dd')"
 
-$secretOutput = az ad app credential reset `
-    --id $clientId `
-    --append `
-    --display-name $secretDisplayName `
-    --end-date $endDate `
-    --query "{password:password}" `
-    -o json 2>&1
+    $secretOutput = az ad app credential reset `
+        --id $clientId `
+        --append `
+        --display-name $secretDisplayName `
+        --end-date $endDate `
+        --query "{password:password}" `
+        -o json 2>&1
 
-if ($LASTEXITCODE -ne 0) {
-    Write-Fail "Failed to create client secret"
-    Write-Host $secretOutput -ForegroundColor Red
-    exit 1
+    if ($LASTEXITCODE -ne 0) {
+        Write-Fail "Failed to create client secret"
+        Write-Host $secretOutput -ForegroundColor Red
+        exit 1
+    }
+
+    # Filter out Azure CLI warnings (stderr captured by 2>&1) before parsing JSON
+    $secretJson = $secretOutput | Where-Object { $_ -is [string] -and $_ -notmatch '^\s*WARNING' }
+    $secret = ($secretJson | ConvertFrom-Json).password
+    Write-Ok "New secret created: '$secretDisplayName' (expires: $(Get-Date $endDate -Format 'yyyy-MM-dd'))"
+    Write-Detail "Previous secrets remain valid — no downtime during rotation"
 }
-
-# Filter out Azure CLI warnings (stderr captured by 2>&1) before parsing JSON
-$secretJson = $secretOutput | Where-Object { $_ -is [string] -and $_ -notmatch '^\s*WARNING' }
-$secret = ($secretJson | ConvertFrom-Json).password
-Write-Ok "New secret created: '$secretDisplayName' (expires: $(Get-Date $endDate -Format 'yyyy-MM-dd'))"
-Write-Detail "Previous secrets remain valid — no downtime during rotation"
 
 # ============================================================================
 # REMOVE EXPIRED SECRETS (optional)
@@ -537,8 +603,21 @@ if ($isLocalhost) {
     Write-Host "    ./scripts/Setup-UserSecrets.ps1" -ForegroundColor DarkGray
     Write-Host ""
 }
+elseif ($isProduction) {
+    # ── Production: nothing to deliver, the Web app uses its managed identity ──
+
+    Write-Host ""
+    Write-Host "===============================================================" -ForegroundColor DarkCyan
+    Write-Host "  Setup Complete!" -ForegroundColor Green
+    Write-Host "===============================================================" -ForegroundColor DarkCyan
+    Write-Host ""
+    Write-Host "  App registration  : $DisplayName (appId: $clientId)" -ForegroundColor White
+    Write-Host "  Signs in as       : $identityName" -ForegroundColor White
+    Write-Host "  Redirect URIs     : $($redirectUris -join ', ')" -ForegroundColor White
+    Write-Host ""
+}
 else {
-    # ── Staging/Production: push to GitHub Actions ─────────────────────────
+    # ── Staging: push to GitHub Actions ────────────────────────────────────
 
     Write-Step "Updating GitHub Actions secrets for '$Environment'"
 

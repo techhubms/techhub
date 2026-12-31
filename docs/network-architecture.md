@@ -122,7 +122,6 @@ change that is removed afterwards.
 The production Key Vault (`kv-techhub-prod`) stores:
 
 - Wildcard TLS certificates for `*.hub.ms` and `*.xebia.ms`
-- AAD client secret (`techhub-prod-aad-client-secret`) for the admin dashboard
 - GitHub registry token (`techhub-github-registry-token`) for App Service sites pulling from ghcr.io
 - PostgreSQL admin password (`techhub-prod-postgres-admin-password`) for infrastructure management
 - Newsletter ACS endpoint URL (`techhub-prod-newsletter-acs-endpoint`) — written automatically by `Sync-KeyVaultSecrets.ps1` from infra deployment outputs

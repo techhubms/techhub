@@ -115,7 +115,8 @@ builder.Services.AddRazorComponents()
 // Required appsettings / environment variables:
 //   AzureAd:TenantId     — Directory (tenant) ID from the Entra app registration
 //   AzureAd:ClientId     — Application (client) ID from the Entra app registration
-//   AzureAd:ClientSecret — Client secret (set as a deployment secret, never in source)
+//   AzureAd:ClientCredentials — Production: signs in with the managed identity (set in infra/modules/web.bicep)
+//   AzureAd:ClientSecret — Local development only (user secret, never in source)
 // The admin area is accessible to any user assigned to the enterprise application.
 // To restrict to specific users/groups, configure assignment required + add group claims
 // to the app registration in Entra ID.

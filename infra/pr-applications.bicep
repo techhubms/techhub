@@ -133,12 +133,12 @@ module webApp './modules/web.bicep' = {
     githubRegistryUsername: githubRegistryUsername
     githubRegistryAuthUsername: githubRegistryAuthUsername
     identityId: prManagedIdentity.id
+    identityClientId: prManagedIdentity.properties.clientId
     imageTag: imageTag
     apiBaseUrl: apiApp.outputs.fqdn
     appInsightsConnectionString: '' // disabled — PR telemetry must not reach production dashboards
     googleAnalyticsMeasurementId: '' // disabled — PR traffic must not appear in GA reports
     keyVaultUri: keyVaultUri
-    // aadClientSecretSecretName uses its default — value is irrelevant since AAD is disabled
     e2eBypassTokenSecretName: 'techhub-prod-e2e-bypass-token' // shared KV: the PR-preview E2E run uses the same token as production
     azureAdTenantId: '' // AAD admin dashboard not needed for PR environments
     azureAdClientId: ''

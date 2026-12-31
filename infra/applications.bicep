@@ -162,7 +162,6 @@ resource openAiAccount 'Microsoft.CognitiveServices/accounts@2025-06-01' existin
 // ============================================================================
 
 var keyVaultUri = 'https://${keyVaultName}${environment().suffixes.keyvaultDns}/'
-var aadClientSecretSecretName = 'techhub-prod-aad-client-secret'
 // Only the API connects to PostgreSQL. Maximum Pool Size caps its connections per process (the Npgsql default is
 // 100). The server's max_connections is high (859) but every connection is a backend process on a 2 GiB B1ms, and
 // the daily peak of active connections reached 209 with the default pool, so the cap keeps restart overlap
@@ -233,6 +232,7 @@ module webApp './modules/web.bicep' = {
     githubRegistryUsername: githubRegistryUsername
     githubRegistryAuthUsername: githubRegistryAuthUsername
     identityId: managedIdentity.id
+    identityClientId: managedIdentity.properties.clientId
     imageTag: webImageTag
     apiBaseUrl: apiApp.outputs.fqdn
     appInsightsConnectionString: effectiveAppInsightsConnStr
@@ -240,7 +240,6 @@ module webApp './modules/web.bicep' = {
     primaryHosts: primaryHosts
     wildcardCertNames: wildcardCertNames
     keyVaultUri: keyVaultUri
-    aadClientSecretSecretName: aadClientSecretSecretName
     e2eBypassTokenSecretName: 'techhub-prod-e2e-bypass-token'
     azureAdTenantId: azureAdTenantId
     azureAdClientId: azureAdClientId

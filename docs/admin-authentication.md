@@ -45,7 +45,8 @@ Both the Web and API projects read from the `AzureAd` configuration section. Whe
 | `AzureAd:Instance` | Login endpoint (`https://login.microsoftonline.com/`) |
 | `AzureAd:TenantId` | Directory (tenant) ID |
 | `AzureAd:ClientId` | Application (client) ID |
-| `AzureAd:ClientSecret` | Client secret for OIDC confidential client flow |
+| `AzureAd:ClientCredentials` | How the Web app proves to Entra ID that it is this application. Production uses the managed identity (see [Signing in without a client secret](#signing-in-without-a-client-secret)) |
+| `AzureAd:ClientSecret` | Client secret, used only for local development, where no managed identity exists |
 | `AzureAd:CallbackPath` | OIDC redirect path (`/signin-oidc`) |
 | `AzureAd:SignedOutCallbackPath` | Post-logout redirect path (`/signout-callback-oidc`) |
 | `AzureAd:Scopes` | API scope to request (e.g., `api://<client-id>/Admin.Access`) |
@@ -58,7 +59,7 @@ Both the Web and API projects read from the `AzureAd` configuration section. Whe
 | `AzureAd:TenantId` | Directory (tenant) ID |
 | `AzureAd:ClientId` | Application (client) ID (same as Web) |
 
-The API validates the `Admin.Access` scope (hardcoded in `Program.cs`) because the scope name is part of the app registration contract, not an environment-specific value. The API does not need a `ClientSecret` because it only validates incoming tokens — it does not acquire tokens itself.
+The API validates the `Admin.Access` scope (hardcoded in `Program.cs`) because the scope name is part of the app registration contract, not an environment-specific value. The API does not need a client credential because it only validates incoming tokens — it does not acquire tokens itself.
 
 ## Local Development Setup
 
@@ -100,25 +101,35 @@ dotnet user-secrets set AzureAd:ClientId '<client-id>'
 
 On subsequent runs, the script detects the existing app registration, skips creation, and only rotates the secret. Old secrets remain valid for overlap — no downtime.
 
-Parameters: `-DisplayName`, `-WebPort`, `-SecretExpiryDays`, `-SkipUserAssignment`, `-RemoveExpired`, `-GitHubSecretName` (defaults to `AZURE_AD_CLIENT_SECRET`), `-GitHubRepo` (defaults to the current repository), and `-DeploymentSpObjectId`.
+Parameters: `-DisplayName`, `-WebPort`, `-SecretExpiryDays`, `-SkipUserAssignment`, `-RemoveExpired`, `-GitHubSecretName` (staging only, defaults to `AZURE_AD_CLIENT_SECRET`), `-GitHubRepo` (staging only, defaults to the current repository), and `-DeploymentSpObjectId`.
 
 `-DeploymentSpObjectId` takes the object ID of the GitHub Actions deployment service principal (`sp-techhubms`) and assigns it the roles the deployment needs: Key Vault Secrets Officer, Key Vault Contributor, and Resource Policy Contributor at subscription scope, plus User Access Administrator on `rg-techhub-prod` (so Bicep can create managed identity role assignments). It is safe to re-run.
 
 Use `Assign-AdminUsers.ps1 -Environment <env>` to assign the admin users to the enterprise app.
 
-## Secret Rotation
+## Signing in without a client secret
 
-All environments use the same script. It appends a new secret without invalidating existing ones, so there is no downtime during rotation.
+In production no client secret exists. When the Web app exchanges the authorization code for an access token, it proves its identity with a token of the managed identity `id-techhub-prod`, which the app registration trusts through the federated credential `techhub-web-managed-identity`. Nothing in this chain expires. An expired client secret used to break the login with a misleading `405`, because the error page cannot answer the POST from Entra ID.
 
 ```powershell
-# Localhost — creates or rotates the localhost app registration secret
-./scripts/Manage-EntraId.ps1 -Environment localhost
-
-# Production — rotates secret, updates GitHub, and cleans up expired secrets
-./scripts/Manage-EntraId.ps1 -Environment production -RemoveExpired
+# Creates the trust, or repairs it after the managed identity was recreated. Changes nothing when it is already correct.
+./scripts/Manage-EntraId.ps1 -Environment production
 ```
 
-For staging and production, the script pushes only the client secret (`AZURE_AD_CLIENT_SECRET` by default) to the GitHub Actions environment of the same name via `gh secret set`. Only the production client secret is used by the pipeline. The tenant and client IDs are configured in the Bicep parameter file, not written to GitHub secrets. There is no separate staging Azure environment. The `staging` GitHub environment is retained for the OIDC subject used by PR previews, which have admin authentication disabled.
+The trust must exist before the Web app is deployed with these settings. The deployment pipeline does not create it, because its service principal has no rights on app registrations.
+
+When the login fails with an `AADSTS70021` or `AADSTS700213` error in the Web app's console logs, the trust does not match the managed identity. Run the script again.
+
+## Secret Rotation
+
+Managed identities only exist in Azure, so local development still uses a client secret. The script appends a new secret without invalidating existing ones:
+
+```powershell
+./scripts/Manage-EntraId.ps1 -Environment localhost
+./scripts/Setup-UserSecrets.ps1 -Force
+```
+
+There is no separate staging Azure environment. For `-Environment staging` the script still creates a secret and writes it to the `staging` GitHub environment, but nothing uses it: PR previews have admin authentication disabled.
 
 ## Infrastructure
 
@@ -128,15 +139,16 @@ The Bicep templates pass Azure AD configuration as App Service app settings:
 |---|---|---|
 | `AzureAd__TenantId` | Plain app setting from `azureAdTenantId` in `infra/parameters/prod-applications.bicepparam` | Web + API |
 | `AzureAd__ClientId` | Plain app setting from `azureAdClientId` in `infra/parameters/prod-applications.bicepparam` | Web + API |
-| `AzureAd__ClientSecret` | Key Vault reference to `techhub-prod-aad-client-secret` | Web only |
+| `AzureAd__ClientCredentials__0__SourceType` | `SignedAssertionFromManagedIdentity` | Web only |
+| `AzureAd__ClientCredentials__0__ManagedIdentityClientId` | Client ID of `id-techhub-prod`, read by `applications.bicep` | Web only |
 | `AzureAd__Scopes` | Plain app setting derived in `web.bicep` as `api://<client-id>/Admin.Access` | Web only |
 
-The tenant and client IDs are identifiers, not secrets, so they are committed in the parameter file. Only the client secret travels through the secret chain: GitHub production environment secret `AZURE_AD_CLIENT_SECRET` → env var in the deploy job → `Sync-KeyVaultSecrets.ps1` (called by `Deploy-Infrastructure.ps1`) → Key Vault secret → App Service Key Vault reference. `readEnvironmentVariable()` in the parameter files is only used for the image tags and infrastructure inputs such as the PostgreSQL password and admin IPs. PR preview sites leave the AzureAd values empty, which disables admin authentication there.
+The tenant and client IDs are identifiers, not secrets, so they are committed in the parameter file. `readEnvironmentVariable()` in the parameter files is only used for the image tags and infrastructure inputs such as the PostgreSQL password and admin IPs. PR preview sites leave the AzureAd values empty, which disables admin authentication there.
 
 ## Implementation Reference
 
 - Auth setup — `src/TechHub.Web/Program.cs`, `src/TechHub.Api/Program.cs`
 - Token handler — `src/TechHub.Web/Services/AdminTokenDelegatingHandler.cs`
-- Entra ID management — `scripts/Manage-EntraId.ps1` (create + rotate for all environments)
+- Entra ID management — `scripts/Manage-EntraId.ps1` (creates the app registration, rotates the localhost secret, sets up the production trust)
 - Bicep modules — `infra/modules/web.bicep`, `infra/modules/api.bicep`
 - CI/CD secrets — `.github/workflows/ci.yml`, `.github/workflows/cd.yml`

@@ -23,7 +23,7 @@ param postgresServerName = 'psql-techhub-prod'
 param openAiName = 'oai-techhub-prod'
 // Azure AD — admin dashboard authentication
 // Tenant ID and Client ID are public Entra identifiers (issuer URL contains tenant ID).
-// The actual Client Secret lives in Key Vault — see scripts/Sync-KeyVaultSecrets.ps1.
+// The Web app signs in with its managed identity, so there is no client secret — see docs/admin-authentication.md.
 param azureAdTenantId = '459df0d4-819b-42e9-9ff4-f9ddf3065c0c'
 param azureAdClientId = '03886f87-2316-4ee8-ba3b-353cfcb43f4c'
 // GitHub Container Registry

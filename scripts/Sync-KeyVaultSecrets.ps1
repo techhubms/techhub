@@ -11,7 +11,6 @@
     reference them.
 
     Secrets written:
-        techhub-prod-aad-client-secret           — Entra client secret
         techhub-github-registry-token            — GHCR PAT for pulling container images
         techhub-prod-newsletter-acs-endpoint     — ACS email endpoint URL
         techhub-prod-newsletter-unsubscribe-secret — HMAC secret for newsletter unsubscribe/confirm URLs
@@ -23,10 +22,11 @@
     Secrets no longer written (replaced by managed identity / RBAC):
         techhub-prod-db-connection-string   — removed; app uses Entra token auth (Database:UseEntraAuth=true)
         techhub-prod-ai-api-key             — removed; app uses Cognitive Services OpenAI User RBAC role
+        techhub-prod-aad-client-secret      — removed; the Web app signs in to Entra ID with its managed identity
 
     This script is called AUTOMATICALLY by Deploy-Infrastructure.ps1 in deploy
     mode, so you normally do not need to run it manually. The CI/CD workflow
-    provides AZURE_AD_CLIENT_SECRET as a GitHub secret.
+    provides the values as GitHub secrets.
 
     In GitHub Actions, if AZURE_CLIENT_ID/AZURE_TENANT_ID env vars are present (alongside the
     runner-provided ACTIONS_ID_TOKEN_REQUEST_* vars), the script re-authenticates the Azure CLI
@@ -36,7 +36,7 @@
 
     Manual workflow (from an admin machine allowed through the KV firewall):
         1. az login
-        2. Set env vars: AZURE_AD_CLIENT_SECRET, GHCR_PAT, NEWSLETTER_ACS_ENDPOINT, NEWSLETTER_UNSUBSCRIBE_SECRET,
+        2. Set env vars: GHCR_PAT, NEWSLETTER_ACS_ENDPOINT, NEWSLETTER_UNSUBSCRIBE_SECRET,
            E2E_BYPASS_TOKEN, POSTGRES_ADMIN_PASSWORD, WILDCARD_CERT_HUB_MS, WILDCARD_CERT_XEBIA_MS
         3. ./scripts/Sync-KeyVaultSecrets.ps1
 
@@ -126,7 +126,6 @@ function Set-KvSecret {
 }
 
 # --- Collect values from env ---
-$aadClientSecret              = $env:AZURE_AD_CLIENT_SECRET
 $ghcrToken                    = $env:GHCR_PAT
 $newsletterAcsEndpoint        = $env:NEWSLETTER_ACS_ENDPOINT
 $newsletterUnsubscribeSecret  = $env:NEWSLETTER_UNSUBSCRIBE_SECRET
@@ -223,7 +222,6 @@ try {
         Write-Host "   IP $currentIp is already permitted by Key Vault '$($KeyVaultName)' firewall." -ForegroundColor Gray
     }
 
-    Set-KvSecret -Name "techhub-prod-aad-client-secret"              -Value $aadClientSecret             -Description 'Entra client secret'
     Set-KvSecret -Name "techhub-github-registry-token"               -Value $ghcrToken                   -Description 'GitHub Container Registry PAT'
     Set-KvSecret -Name "techhub-prod-newsletter-acs-endpoint"        -Value $newsletterAcsEndpoint       -Description 'ACS email endpoint URL'
     Set-KvSecret -Name "techhub-prod-newsletter-unsubscribe-secret"  -Value $newsletterUnsubscribeSecret -Description 'HMAC secret for newsletter unsubscribe/confirm URLs'

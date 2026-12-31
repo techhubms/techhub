@@ -400,12 +400,11 @@ Configure these per-environment in GitHub repository settings → Environments �
 | Secret | Staging | Production | Notes |
 |--------|---------|------------|-------|
 | `POSTGRES_ADMIN_PASSWORD` | - | Required | Production DB admin password. `Deploy-Infrastructure.ps1` reads this from Key Vault automatically if not set; only needed explicitly in CI or on first deploy before Key Vault is populated. |
-| `AZURE_AD_CLIENT_SECRET` | - | Required | Entra ID client secret for user authentication — set via `Manage-EntraId.ps1 -Environment production`. |
 | `NEWSLETTER_UNSUBSCRIBE_SECRET` | - | Required | HMAC key used to sign newsletter unsubscribe and confirm links. Set once on initial deploy; `Sync-KeyVaultSecrets.ps1` preserves the existing Key Vault value on subsequent deploys if the env var is absent. |
 | `WILDCARD_CERT_HUB_MS` | - | - | Not stored in GitHub. Only supplied as a local environment variable on the very first deploy; after that `Renew-WildcardCertificates.ps1` keeps the Key Vault secret current. See [wildcard-certificates.md](wildcard-certificates.md). |
 | `WILDCARD_CERT_XEBIA_MS` | - | - | Same as `WILDCARD_CERT_HUB_MS`, for `*.xebia.ms`. |
 
-> **Values not needed as GitHub secrets:** The Entra ID tenant and client IDs for the admin dashboard are set in `infra/parameters/prod-applications.bicepparam` (they are identifiers, not secrets). Only the client secret is a GitHub secret. The AI service uses managed identity and RBAC, so no AI key exists. The ACS email endpoint (`NEWSLETTER_ACS_ENDPOINT`) is captured from infrastructure deployment outputs and written to Key Vault automatically. Only values that Azure cannot provide at deploy time live as GitHub secrets.
+> **Values not needed as GitHub secrets:** The Entra ID tenant and client IDs for the admin dashboard are set in `infra/parameters/prod-applications.bicepparam` (they are identifiers, not secrets). The Web app signs in to Entra ID with its managed identity, so there is no client secret either (see [admin-authentication.md](admin-authentication.md#signing-in-without-a-client-secret)). The AI service uses managed identity and RBAC, so no AI key exists. The ACS email endpoint (`NEWSLETTER_ACS_ENDPOINT`) is captured from infrastructure deployment outputs and written to Key Vault automatically. Only values that Azure cannot provide at deploy time live as GitHub secrets.
 
 ## GitHub Environments
 
@@ -443,7 +442,6 @@ Both deployment scripts can be run locally, making it easy to test without trigg
 # Deploy production infrastructure (reads ADMIN_IP_ADDRESSES from GitHub variable,
 # POSTGRES_ADMIN_PASSWORD from Key Vault automatically).
 # On first deploy, also set the secrets that don't yet exist in Key Vault:
-#   $env:AZURE_AD_CLIENT_SECRET = '...'
 #   $env:GHCR_PAT = '...'
 #   $env:NEWSLETTER_UNSUBSCRIBE_SECRET = '...'
 #   $env:E2E_BYPASS_TOKEN = '...'
