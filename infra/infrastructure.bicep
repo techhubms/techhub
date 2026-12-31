@@ -134,7 +134,7 @@ module identity './modules/identity.bicep' = {
 }
 
 // Networking (VNet + App Service Regional VNet Integration subnet, plus a private endpoints
-// subnet with private DNS zones used by PostgreSQL, Key Vault, and AI Foundry)
+// subnet with the private DNS zone used by PostgreSQL)
 module network './modules/network.bicep' = {
   scope: resourceGroup
   name: 'network-${deploymentSuffix}'
@@ -175,10 +175,8 @@ module keyVault './modules/keyVault.bicep' = {
     vaultName: keyVaultName
     logAnalyticsWorkspaceId: monitoring.outputs.logAnalyticsWorkspaceId
     adminIpAddresses: adminIpList
-    // App Service reaches Key Vault over a private endpoint in the dedicated subnet —
-    // no VNet service endpoint needed for application traffic.
-    privateEndpointSubnetId: network.outputs.privateEndpointsSubnetId
-    privateDnsZoneId: network.outputs.keyVaultPrivateDnsZoneId
+    // PR previews resolve Key Vault references too, from their own subnet.
+    allowedSubnetIds: [network.outputs.appServiceSubnetId, network.outputs.appServicePrSubnetId]
     tags: prodTags
   }
 }
@@ -191,12 +189,8 @@ module openai './modules/openai.bicep' = {
     location: location
     openAiName: openAiName
     adminIpAddresses: adminIpList
-    // App Service reaches AI Foundry over a private endpoint in the dedicated subnet —
-    // no fully-open public access needed for application traffic.
-    privateEndpointSubnetId: network.outputs.privateEndpointsSubnetId
-    privateDnsZoneId: network.outputs.openAiPrivateDnsZoneId
-    cognitiveServicesPrivateDnsZoneId: network.outputs.cognitiveServicesPrivateDnsZoneId
-    servicesAiPrivateDnsZoneId: network.outputs.servicesAiPrivateDnsZoneId
+    allowedSubnetIds: [network.outputs.appServiceSubnetId]
+
     tags: prodTags
   }
 }

@@ -188,7 +188,7 @@ Azure infrastructure as code (Bicep templates) for Azure App Service deployment:
   - `keyVaultSecret.bicep` - Writes a single Key Vault secret
   - `identity.bicep` - User-assigned managed identity
   - `network.bicep` - VNet, subnets, private DNS zones
-  - `openai.bicep` - AI Foundry (OpenAI) account, model deployment, and private endpoint
+  - `openai.bicep` - AI Foundry (OpenAI) account, firewall rules and model deployments
   - `communication.bicep` - Azure Communication Services and the custom email domain used for newsletters
   - `acsDataContributorRole.bicep`, `kvSecretsUserRole.bicep`, `openAiUserRole.bicep` - RBAC role assignments for managed identities
   - `acmeDnsZone.bicep` - Azure DNS zone used for ACME DNS-01 challenge delegation

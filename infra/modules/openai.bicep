@@ -37,27 +37,14 @@ param modelDeployments array = [
   }
 ]
 
-@description('Admin IP addresses for firewall rules (optional — leave empty to keep public access disabled)')
+@description('Admin IP addresses for firewall rules')
 param adminIpAddresses string[] = []
 
-@description('Subnet ID for the AI Foundry private endpoint. The private endpoint is only created when both this and privateDnsZoneId are non-empty; supplying only one silently skips creation.')
-param privateEndpointSubnetId string = ''
-
-@description('Private DNS zone ID for privatelink.openai.azure.com — resolves the endpoint the app actually calls (<account>.openai.azure.com). The private endpoint is only created when both this and privateEndpointSubnetId are non-empty; supplying only one silently skips creation.')
-param privateDnsZoneId string = ''
-
-@description('Private DNS zone ID for privatelink.cognitiveservices.azure.com. Optional — the account is kind "AIServices" (multi-service) and Microsoft recommends registering all three zones on the same private endpoint, but only privateDnsZoneId is required for the app to function.')
-param cognitiveServicesPrivateDnsZoneId string = ''
-
-@description('Private DNS zone ID for privatelink.services.ai.azure.com. Optional — the third zone Microsoft documents for Microsoft.CognitiveServices/accounts private endpoints (subresource "account"), used by newer AI Foundry project/agent APIs.')
-param servicesAiPrivateDnsZoneId string = ''
+@description('Subnets whose traffic is allowed through the firewall. Each needs the Microsoft.CognitiveServices service endpoint.')
+param allowedSubnetIds string[]
 
 @description('Tags applied to the AI Foundry account')
 param tags object = {}
-
-var deployPrivateEndpoint = !empty(privateEndpointSubnetId) && !empty(privateDnsZoneId)
-var deployCognitiveServicesDnsZoneConfig = !empty(cognitiveServicesPrivateDnsZoneId)
-var deployServicesAiDnsZoneConfig = !empty(servicesAiPrivateDnsZoneId)
 
 // Azure AI Foundry Account (AIServices)
 resource openAiAccount 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
@@ -74,92 +61,15 @@ resource openAiAccount 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
     // id-techhub-prod (API App Service managed identity) and to developer accounts.
     // App Service sites acquire an Entra token (cognitiveservices.azure.com scope) at runtime.
     disableLocalAuth: true
-    // Public access is only needed for admin IP allowlisting — App Service sites reach AI Foundry
-    // over the private endpoint below, not the public endpoint.
-    publicNetworkAccess: !empty(adminIpAddresses) ? 'Enabled' : 'Disabled'
+    // Must stay enabled: 'Disabled' also blocks the service endpoint the API site uses.
+    // The firewall below denies everything except that subnet and the admin IPs.
+    publicNetworkAccess: 'Enabled'
     networkAcls: {
       defaultAction: 'Deny'
       bypass: 'None'
       ipRules: [for ip in adminIpAddresses: { value: ip }]
+      virtualNetworkRules: [for subnetId in allowedSubnetIds: { id: subnetId }]
     }
-  }
-}
-
-// Private endpoint — gives App Service sites a private IP path to AI Foundry, removing the need
-// for the fully-open public endpoint that previously had no IP restriction at all.
-// Explicitly depends on raiPolicy and every model deployment (not just openAiAccount): creating
-// any of those child resources briefly flips the account's provisioningState back to "Accepted"
-// while it applies, and without this dependsOn Bicep deploys the private endpoint in parallel,
-// intermittently hitting that window and failing with AccountProvisioningStateInvalid
-// ("...in state Accepted") — seen in prod deployments on 2026-08-06.
-resource openAiPrivateEndpoint 'Microsoft.Network/privateEndpoints@2024-05-01' = if (deployPrivateEndpoint) {
-  name: 'pe-${openAiName}'
-  location: location
-  tags: tags
-  dependsOn: [raiPolicy, modelDeployment]
-  properties: {
-    subnet: {
-      id: privateEndpointSubnetId
-    }
-    privateLinkServiceConnections: [
-      {
-        name: 'pe-${openAiName}-connection'
-        properties: {
-          privateLinkServiceId: openAiAccount.id
-          groupIds: ['account']
-        }
-      }
-    ]
-  }
-}
-
-// The account is kind 'AIServices' (multi-service — "Foundry Tools" in Microsoft's private
-// endpoint DNS reference), so openai.azure.com, cognitiveservices.azure.com, and
-// services.ai.azure.com domains can all resolve to this endpoint depending on which API is
-// called. The app itself only calls <account>.openai.azure.com (see AiCategorizationOptions),
-// so privateDnsZoneId is required; the other two zone IDs are optional but recommended so any
-// Cognitive Services- or AI Foundry project/agent-style calls also resolve privately.
-resource openAiPrivateDnsZoneGroup 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups@2024-05-01' = if (deployPrivateEndpoint) {
-  parent: openAiPrivateEndpoint
-  name: 'default'
-  properties: {
-    privateDnsZoneConfigs: concat(
-      [
-        // Named 'openai-azure-config' (not 'openai-config') deliberately: the private endpoint
-        // was originally deployed with a single zone config named 'openai-config' pointing at
-        // privatelink.cognitiveservices.azure.com (see PR #497/#504 history). Azure does not
-        // allow updating the privateDnsZoneId on an existing zone config in place
-        // (UpdatingPrivateDnsZoneIdOnPrivateDnsZoneConfigNotAllowed) — reusing 'openai-config'
-        // here for the now-different openai.azure.com zone would hit that error. A distinct name
-        // makes this an add instead of an update; the retired 'openai-config' entry is removed.
-        {
-          name: 'openai-azure-config'
-          properties: {
-            privateDnsZoneId: privateDnsZoneId
-          }
-        }
-      ],
-      deployCognitiveServicesDnsZoneConfig
-        ? [
-            {
-              name: 'cognitiveservices-config'
-              properties: {
-                privateDnsZoneId: cognitiveServicesPrivateDnsZoneId
-              }
-            }
-          ]
-        : [],
-      deployServicesAiDnsZoneConfig
-        ? [
-            {
-              name: 'servicesai-config'
-              properties: {
-                privateDnsZoneId: servicesAiPrivateDnsZoneId
-              }
-            }
-          ]
-        : []
-    )
   }
 }
 
