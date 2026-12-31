@@ -14,6 +14,7 @@ public class CrawlerBlockingTests(ProductionWebFixture fixture) : IClassFixture<
     [Theory]
     [InlineData(Bytespider)]
     [InlineData("bytespider")]
+    [InlineData("meta-webindexer/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)")]
     public async Task Get_BlockedCrawler_GetsShortForbiddenAnswer(string userAgent)
     {
         // Arrange
@@ -31,6 +32,7 @@ public class CrawlerBlockingTests(ProductionWebFixture fixture) : IClassFixture<
     [Theory]
     [InlineData("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36")]
     [InlineData("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)")]
+    [InlineData("facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)")]
     [InlineData("")]
     public async Task Get_OtherClient_GetsThePage(string userAgent)
     {

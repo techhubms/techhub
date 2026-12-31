@@ -184,7 +184,7 @@ Because `IsKnownStaticAssetOrExtensionless` returns `true` for any path with no 
 
 ### Crawler Blocking
 
-`CrawlerBlockingMiddleware` answers **403** with a one-line text to every request whose `User-Agent` contains one of the names in `CrawlerBlocking:UserAgents` (`appsettings.json`). It is for crawlers that cause a lot of traffic, bring no visitors and do not reliably follow [robots.txt](#robotstxt); `robots.txt` itself stays readable for them. It runs before the status code pages, so a blocked crawler does not get the full not-found page. A crawler that pretends to be a browser cannot be recognized this way; the [rate limits](#rate-limiting) are the only protection against those.
+`CrawlerBlockingMiddleware` answers **403** with a one-line text to every request whose `User-Agent` contains one of the names in `CrawlerBlocking:UserAgents` (`appsettings.json`). It is for crawlers that cause a lot of traffic, bring no visitors and do not reliably follow [robots.txt](#robotstxt); `robots.txt` itself stays readable for them. It runs before the status code pages, so a blocked crawler does not get the full not-found page. Do not add crawlers that fetch a page because a person asked for it: `facebookexternalhit` makes the link previews on Facebook and WhatsApp, and `ChatGPT-User` or `Perplexity-User` open a page for someone's question. A crawler that pretends to be a browser cannot be recognized this way; the [rate limits](#rate-limiting) are the only protection against those.
 
 ### Response Compression
 
