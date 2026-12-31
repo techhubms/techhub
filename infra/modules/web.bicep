@@ -14,6 +14,9 @@ param githubRegistryAuthUsername string = githubRegistryUsername
 @description('User-assigned managed identity resource ID (used to access Key Vault secrets)')
 param identityId string
 
+@description('Client ID of the same managed identity. The app signs in to Entra ID with it, so the admin login needs no client secret.')
+param identityClientId string
+
 param imageTag string
 param apiBaseUrl string
 param appInsightsConnectionString string
@@ -29,9 +32,6 @@ param wildcardCertNames object = {}
 
 @description('Key Vault URI (e.g. https://kv-techhub-prod.vault.azure.net/) — used to resolve KV secret references')
 param keyVaultUri string
-
-@description('Key Vault secret name holding the Azure AD client secret')
-param aadClientSecretSecretName string = 'techhub-prod-aad-client-secret'
 
 @description('Key Vault secret name holding the E2E rate-limit bypass token. Leave empty to disable the bypass (the app then ignores any token).')
 param e2eBypassTokenSecretName string = ''
@@ -127,15 +127,18 @@ var staticEnvVars = [
     value: googleAnalyticsMeasurementId
   }
 ]
-// AzureAd__ClientSecret is only needed when AAD is enabled (azureAdClientId is set).
-// When AAD is disabled the KV reference is omitted entirely — the revision would crash-loop
-// if the secret entry existed in the secrets list but the KV secret did not.
-var aadSecretEnvVars = empty(azureAdClientId)
+// The app registration trusts the managed identity through a federated credential, which
+// scripts/Manage-EntraId.ps1 -Environment production creates. Left out when AAD is disabled.
+var aadCredentialEnvVars = empty(azureAdClientId)
   ? []
   : [
       {
-        name: 'AzureAd__ClientSecret'
-        value: kvRef(keyVaultUri, aadClientSecretSecretName)
+        name: 'AzureAd__ClientCredentials__0__SourceType'
+        value: 'SignedAssertionFromManagedIdentity'
+      }
+      {
+        name: 'AzureAd__ClientCredentials__0__ManagedIdentityClientId'
+        value: identityClientId
       }
     ]
 var e2eBypassEnvVars = empty(e2eBypassTokenSecretName)
@@ -158,7 +161,7 @@ var gcHeapLimitEnvVars = empty(gcHeapHardLimitHex)
         value: gcHeapHardLimitHex
       }
     ]
-var allEnvVars = concat(staticEnvVars, gcHeapLimitEnvVars, aadSecretEnvVars, e2eBypassEnvVars, primaryHostEnvVars, [
+var allEnvVars = concat(staticEnvVars, gcHeapLimitEnvVars, aadCredentialEnvVars, e2eBypassEnvVars, primaryHostEnvVars, [
   {
     name: 'WEBSITES_PORT'
     value: '8080'

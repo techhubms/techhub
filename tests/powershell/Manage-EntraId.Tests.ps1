@@ -169,7 +169,7 @@ Describe "Manage-EntraId" {
             $content | Should -Match 'az account show'
         }
 
-        It "Should check GitHub CLI for staging/production" {
+        It "Should check GitHub CLI for staging" {
             $content | Should -Match 'gh auth status'
         }
 
@@ -199,7 +199,7 @@ Describe "Manage-EntraId" {
             $content | Should -Match 'Setup-UserSecrets\.ps1'
         }
 
-        It "Should push secrets to GitHub for staging/production" {
+        It "Should push secrets to GitHub for staging" {
             $content | Should -Match 'gh.*secret.*set'
         }
 
@@ -218,22 +218,19 @@ Describe "Manage-EntraId" {
             Add-CliRule $cli 'az' '^az ad app credential reset' '{"password":"test-client-secret"}'
         }
 
-        It "Updates only the client secret for <Environment>" -ForEach @(
-            @{ Environment = 'staging' }
-            @{ Environment = 'production' }
-        ) {
-            $result = Invoke-ScriptUnderTest $scriptPath @{ Environment = $Environment; GitHubRepo = 'techhubms/techhub' }
+        It "Updates only the client secret for staging" {
+            $result = Invoke-ScriptUnderTest $scriptPath @{ Environment = 'staging'; GitHubRepo = 'techhubms/techhub' }
 
             $result.Error | Should -BeNullOrEmpty
             $result.ExitCode | Should -Be 0
             $writes = @(Get-CliCalls $cli '^gh secret set')
             $writes | Should -HaveCount 1
-            $writes[0] | Should -Be "gh secret set AZURE_AD_CLIENT_SECRET --repo techhubms/techhub --body test-client-secret --env $Environment"
+            $writes[0] | Should -Be "gh secret set AZURE_AD_CLIENT_SECRET --repo techhubms/techhub --body test-client-secret --env staging"
         }
 
         It "Preserves the custom client secret name" {
             $result = Invoke-ScriptUnderTest $scriptPath @{
-                Environment = 'production'
+                Environment = 'staging'
                 GitHubRepo = 'techhubms/techhub'
                 GitHubSecretName = 'CUSTOM_CLIENT_SECRET'
             }
@@ -242,13 +239,13 @@ Describe "Manage-EntraId" {
             $result.ExitCode | Should -Be 0
             $writes = @(Get-CliCalls $cli '^gh secret set')
             $writes | Should -HaveCount 1
-            $writes[0] | Should -Be 'gh secret set CUSTOM_CLIENT_SECRET --repo techhubms/techhub --body test-client-secret --env production'
+            $writes[0] | Should -Be 'gh secret set CUSTOM_CLIENT_SECRET --repo techhubms/techhub --body test-client-secret --env staging'
         }
 
         It "Reports failure when the client secret cannot be updated" {
             Add-CliRule $cli 'gh' '^gh secret set AZURE_AD_CLIENT_SECRET' 'denied' -ExitCode 1
 
-            $result = Invoke-ScriptUnderTest $scriptPath @{ Environment = 'production'; GitHubRepo = 'techhubms/techhub' }
+            $result = Invoke-ScriptUnderTest $scriptPath @{ Environment = 'staging'; GitHubRepo = 'techhubms/techhub' }
 
             $result.Error | Should -BeNullOrEmpty
             $result.ExitCode | Should -Be 1
@@ -262,6 +259,87 @@ Describe "Manage-EntraId" {
             $result.Error | Should -BeNullOrEmpty
             $result.ExitCode | Should -Be 0
             @(Get-CliCalls $cli '^gh') | Should -BeNullOrEmpty
+        }
+    }
+
+    Context "Production trusts the managed identity" {
+        BeforeEach {
+            $cli = New-CliFake
+            $capturedParameters = @{ Json = $null }
+            Mock az {
+                if ("$args" -match 'federated-credential (create|update)') {
+                    $capturedParameters.Json = Get-Content $args[$args.IndexOf('--parameters') + 1] -Raw | ConvertFrom-Json
+                }
+                Invoke-CliFake -Fake $cli -Command 'az' -Arguments $args
+            }
+            Mock gh { Invoke-CliFake -Fake $cli -Command 'gh' -Arguments $args }
+
+            Add-CliRule $cli 'az' '^az account show' '{"tenantId":"tenant-123","id":"subscription-123"}'
+            Add-CliRule $cli 'az' '^az ad app list' '[{"appId":"client-123","id":"object-123"}]'
+            Add-CliRule $cli 'az' '^az identity show' 'principal-123'
+            Add-CliRule $cli 'az' '^az ad app credential list' '[{"keyId":"old-key","displayName":"Old","endDateTime":"2020-01-01T00:00:00Z"},{"keyId":"valid-key","displayName":"Valid","endDateTime":"2099-01-01T00:00:00Z"}]'
+            Add-CliRule $cli 'az' '^az ad app federated-credential list' '[]'
+        }
+
+        It "Creates the trust and no client secret" {
+            $result = Invoke-ScriptUnderTest $scriptPath @{ Environment = 'production' }
+
+            $result.Error | Should -BeNullOrEmpty
+            $result.ExitCode | Should -Be 0
+            @(Get-CliCalls $cli '^az identity show --name id-techhub-prod --resource-group rg-techhub-prod') | Should -HaveCount 1
+            @(Get-CliCalls $cli '^az ad app federated-credential create --id client-123') | Should -HaveCount 1
+            $capturedParameters.Json.issuer | Should -Be 'https://login.microsoftonline.com/tenant-123/v2.0'
+            $capturedParameters.Json.subject | Should -Be 'principal-123'
+            $capturedParameters.Json.audiences | Should -Be @('api://AzureADTokenExchange')
+            @(Get-CliCalls $cli '^az ad app credential reset') | Should -BeNullOrEmpty
+            @(Get-CliCalls $cli '^gh') | Should -BeNullOrEmpty
+        }
+
+        It "Changes nothing when the identity is already trusted" {
+            Add-CliRule $cli 'az' '^az ad app federated-credential list' '[{"name":"techhub-web-managed-identity","issuer":"https://login.microsoftonline.com/tenant-123/v2.0","subject":"principal-123","audiences":["api://AzureADTokenExchange"]}]' -First
+
+            $result = Invoke-ScriptUnderTest $scriptPath @{ Environment = 'production' }
+
+            $result.ExitCode | Should -Be 0
+            @(Get-CliCalls $cli '^az ad app federated-credential (create|update)') | Should -BeNullOrEmpty
+        }
+
+        It "Updates the trust when its <Field> is wrong" -ForEach @(
+            @{ Field = 'subject'; Trust = '{"name":"techhub-web-managed-identity","issuer":"https://login.microsoftonline.com/tenant-123/v2.0","subject":"old-principal","audiences":["api://AzureADTokenExchange"]}' }
+            @{ Field = 'issuer'; Trust = '{"name":"techhub-web-managed-identity","issuer":"https://login.microsoftonline.com/other/v2.0","subject":"principal-123","audiences":["api://AzureADTokenExchange"]}' }
+            @{ Field = 'audience'; Trust = '{"name":"techhub-web-managed-identity","issuer":"https://login.microsoftonline.com/tenant-123/v2.0","subject":"principal-123","audiences":["api://other"]}' }
+        ) {
+            Add-CliRule $cli 'az' '^az ad app federated-credential list' "[$Trust]" -First
+
+            $result = Invoke-ScriptUnderTest $scriptPath @{ Environment = 'production' }
+
+            $result.ExitCode | Should -Be 0
+            @(Get-CliCalls $cli '^az ad app federated-credential update --id client-123 --federated-credential-id techhub-web-managed-identity') | Should -HaveCount 1
+            $capturedParameters.Json.issuer | Should -Be 'https://login.microsoftonline.com/tenant-123/v2.0'
+            $capturedParameters.Json.subject | Should -Be 'principal-123'
+            $capturedParameters.Json.audiences | Should -Be @('api://AzureADTokenExchange')
+        }
+
+        It "Removes only expired client secrets with -RemoveExpired" {
+            $result = Invoke-ScriptUnderTest $scriptPath @{ Environment = 'production'; RemoveExpired = $true }
+
+            $result.ExitCode | Should -Be 0
+            $deleted = @(Get-CliCalls $cli '^az ad app credential delete')
+            $deleted | Should -HaveCount 1
+            $deleted[0] | Should -Match 'old-key'
+        }
+
+        It "Exits 1 when <Step> fails" -ForEach @(
+            @{ Step = 'the identity lookup'; Match = '^az identity show'; Message = "Could not find managed identity 'id-techhub-prod'" }
+            @{ Step = 'listing the trust'; Match = '^az ad app federated-credential list'; Message = 'Failed to list federated credentials' }
+            @{ Step = 'creating the trust'; Match = '^az ad app federated-credential create'; Message = 'Failed to save federated credential' }
+        ) {
+            Add-CliRule $cli 'az' $Match 'denied' -ExitCode 1 -First
+
+            $result = Invoke-ScriptUnderTest $scriptPath @{ Environment = 'production' }
+
+            $result.ExitCode | Should -Be 1
+            $result.Output | Should -Match $Message
         }
     }
 }

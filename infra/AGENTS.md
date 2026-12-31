@@ -170,6 +170,7 @@ $env:POSTGRES_ADMIN_PASSWORD = "<password>"
 - **Azure AI Foundry (OpenAI)** - Apps use Entra token auth instead of API keys
 - **Key Vault** - App Service sites reference secrets via Key Vault reference app settings (`@Microsoft.KeyVault(SecretUri=...)`) with managed identity
 - **Azure Communication Services** - EmailClient uses managed identity instead of connection string
+- **Entra ID admin login** - The Web app proves its identity to the app registration with its managed identity instead of a client secret
 
 ### 🔧 When Adding New Azure Services
 

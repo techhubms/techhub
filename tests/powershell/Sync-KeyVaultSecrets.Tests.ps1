@@ -145,9 +145,10 @@ Describe "Sync-KeyVaultSecrets" {
             $content | Should -Not -Match 'Set-KvSecret\s+-Name\s+[''"]?techhub-prod-ai-api-key[''"]?'
         }
 
-        It "Should write the AAD client secret" {
+        It "Should not write the AAD client secret (replaced by the managed identity)" {
             $content = Get-Content $scriptPath -Raw
-            $content | Should -Match "aad-client-secret"
+            $content | Should -Not -Match 'Set-KvSecret\s+-Name\s+[''"]?techhub-prod-aad-client-secret[''"]?'
+            $content | Should -Not -Match 'AZURE_AD_CLIENT_SECRET'
         }
 
         It "Should write the GitHub Container Registry PAT" {
