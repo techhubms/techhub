@@ -28,7 +28,7 @@ public class DevBlogsFeedMigrationTests : IClassFixture<DatabaseFixture<DevBlogs
     [InlineData("https://devblogs.microsoft.com/documentdb/feed/", "_news")]
     [InlineData("https://devblogs.microsoft.com/java/feed/", "_news")]
     [InlineData("https://devblogs.microsoft.com/python/feed/", "_news")]
-    [InlineData("https://devblogs.microsoft.com/ise/feed/", "_news")]
+    [InlineData("https://devblogs.microsoft.com/microsoft-frontier-company-engineering/feed/", "_news")] // renamed by 070
     [InlineData("https://devblogs.microsoft.com/identity/feed/", "_news")]
     [InlineData("https://devblogs.microsoft.com/foundry-on-windows/feed/", "_news")]
     [InlineData("https://devblogs.microsoft.com/xcode/feed/", "_news")]
@@ -97,14 +97,23 @@ public class DevBlogsFeedMigrationTests : IClassFixture<DatabaseFixture<DevBlogs
 
         transaction.Rollback();
     }
+
     [Fact]
     public async Task Migration_RunAgain_ChangesNothing()
     {
-        var before = await _fixture.Connection.ExecuteScalarAsync<long>("SELECT count(*) FROM rss_feed_configs");
+        // Arrange: a later migration renamed one of the feeds, so put back the state this script left
+        using var transaction = _fixture.Connection.BeginTransaction();
+        await _fixture.Connection.ExecuteAsync(
+            "UPDATE rss_feed_configs SET url = 'https://devblogs.microsoft.com/ise/feed/' WHERE url = 'https://devblogs.microsoft.com/microsoft-frontier-company-engineering/feed/'",
+            transaction: transaction);
+        var before = await _fixture.Connection.ExecuteScalarAsync<long>("SELECT count(*) FROM rss_feed_configs", transaction: transaction);
 
-        await _fixture.Connection.ExecuteAsync(await ReadMigrationAsync());
+        // Act
+        await _fixture.Connection.ExecuteAsync(await ReadMigrationAsync(), transaction: transaction);
 
-        (await _fixture.Connection.ExecuteScalarAsync<long>("SELECT count(*) FROM rss_feed_configs")).Should().Be(before);
+        // Assert
+        (await _fixture.Connection.ExecuteScalarAsync<long>("SELECT count(*) FROM rss_feed_configs", transaction: transaction)).Should().Be(before);
+        transaction.Rollback();
     }
 
     private static async Task<string> ReadMigrationAsync()

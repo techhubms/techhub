@@ -150,6 +150,8 @@ Each blog on `devblogs.microsoft.com` has its own feed at `https://devblogs.micr
 
 Feeds are added and disabled in numbered migrations (see `052_devblogs_feed_review.sql`). A migration only adds a feed when no row has its URL or its name yet, because both are unique and feeds are renamed or re-pointed in the admin. A blog whose feed redirects to another blog (the Semantic Kernel blog now redirects to the Agent Framework blog) or whose source was deleted is disabled, not removed, so its existing content keeps its feed name.
 
+When a blog moves to another address, changing only the feed URL is not enough: ingestion recognizes a post by its URL, so every post in the feed would come in a second time. Move the stored URLs in `content_items` and `processed_urls` in the same migration (see `070_frontier_company_engineering_feed.sql`).
+
 ### AI Content Analysis
 
 The classification step analyzes content using `src/TechHub.Infrastructure/Data/Resources/content-classify-system.md`.
