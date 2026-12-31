@@ -11,6 +11,8 @@
     <NoWarn>$(NoWarn);CA1001</NoWarn>
     <!-- Use Microsoft Testing Platform (MTP) runner instead of VSTest -->
     <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <!-- Stop Fluent Assertions from generating an AI agent skill in .agents/ on every build -->
+    <FluentAssertionsSkill>false</FluentAssertionsSkill>
   </PropertyGroup>
 
   <!-- Pin Microsoft.AspNetCore.DataProtection to the patched version (CVE-2026-40372 / GHSA-9mv3-2cwr-p262).

@@ -27,26 +27,21 @@ public class LargePrerenderedStateTests : PlaywrightTestBase
         factory.StartServer();
         var addresses = factory.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>();
         var address = addresses!.Addresses.Single();
-        var sentFrames = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var sentFrames = new System.Collections.Concurrent.ConcurrentQueue<byte[]>();
         Page.WebSocket += (_, socket) =>
         {
+            // Blazor sends its hub messages as binary frames; only the SignalR handshake is text.
             socket.FrameSent += (_, frame) =>
-            {
-                if (frame.Text is not null)
-                {
-                    sentFrames.Enqueue(frame.Text);
-                }
-            };
+                sentFrames.Enqueue(frame.Binary ?? Encoding.UTF8.GetBytes(frame.Text ?? string.Empty));
         };
 
         // Act
         await Page.GotoAndWaitForBlazorAsync(address);
 
         // Assert
-        var startFrame = sentFrames.Last(frame => frame.Contains("StartCircuit", StringComparison.Ordinal));
-        var size = Encoding.UTF8.GetByteCount(startFrame);
-        size.Should().BeGreaterThan(256 * 1024);
-        size.Should().BeLessThan(1024 * 1024);
+        var startFrame = sentFrames.Last(frame => frame.AsSpan().IndexOf("StartCircuit"u8) >= 0);
+        startFrame.Length.Should().BeGreaterThan(256 * 1024);
+        startFrame.Length.Should().BeLessThan(1024 * 1024);
     }
 
     private sealed class LargeStateWebFactory : WebApplicationFactory<TechHubApiClient>
