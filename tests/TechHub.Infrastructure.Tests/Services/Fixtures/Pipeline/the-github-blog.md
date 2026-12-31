@@ -93,6 +93,17 @@ Rubber Duck in [GitHub Copilot CLI](https://github.com/features/copilot/cli?utm_
  Related posts	
 
 	
+	
+
+![Copilot CLI welcome screen](https://github.blog/wp-content/uploads/2026/02/554396112-02305897-302e-435b-862b-616faea6a7f5.png?resize=400%2C212)
+
+	
+
+![Decorative background featuring two Copilot figures moving among abstract green and translucent blocks.](https://github.blog/wp-content/uploads/2026/01/generic-mona-copilot-logo.png?resize=400%2C212)
+
+	
+
+![Copilot hovering beside a cluster of geometric cubes in a decorative scene.](https://github.blog/wp-content/uploads/2026/01/generic-copilot-logo-github.png?resize=400%2C212)
 
 	
 ## 
