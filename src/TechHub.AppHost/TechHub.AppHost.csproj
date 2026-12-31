@@ -12,11 +12,7 @@
   <ItemGroup>
     <PackageReference Include="Aspire.Hosting.AppHost" />
     <PackageReference Include="Aspire.Hosting.Dotnet" />
-    <!-- Override Aspire's transitive dependency until it includes the fix for GHSA-qhrr-8q5h-9q3h. -->
-    <PackageReference Include="MessagePack" />
-    <PackageReference Include="Microsoft.Extensions.Http" />
-    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
-    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <!-- Not used in code: raises the vulnerable transitive version from Aspire (GHSA-r5w3-c3gf-w53h, fixed in 18.1.2). -->
     <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 
