@@ -5,23 +5,22 @@
 
 .DESCRIPTION
     Unified script for creating and maintaining Entra ID resources for TechHub.
-    Handles all environments: localhost, staging, and production.
+    Handles localhost and production. Neither gets a client secret from this script: production does not use one,
+    and Setup-UserSecrets.ps1 creates the one for localhost.
 
     On first run (no existing app registration):
     1. Creates app registration with OIDC redirect URIs for the target environment
     2. Exposes an API scope (Admin.Access) on the app registration
-    3. Localhost/staging: creates a client secret.
-       Production: trusts the managed identity id-techhub-prod (federated credential), so there is no secret that can expire
+    3. Production: trusts the managed identity id-techhub-prod (federated credential), so there is no secret that can expire
     4. Creates a service principal (enterprise app) with "assignment required" enabled
     5. Assigns the current user to the enterprise app (localhost only)
 
     On subsequent runs (app registration already exists):
     1. Verifies the app registration
-    2. Localhost/staging: creates a new client secret (appended — old secrets remain valid for overlap).
-       Production: restores the trust if it is missing or points at another identity
+    2. Production: restores the trust if it is missing or wrong
     3. Optionally cleans up expired secrets
 
-    Deployment SP Key Vault roles (staging/production only):
+    Deployment SP Key Vault roles (production only):
     The GitHub Actions deployment service principal (sp-techhubms, appId: 91fe5f39-bee3-48b1-b976-e8ba4e41d84e)
     is separate from the TechHub OIDC app registration. It uses OIDC federated credentials (no secret)
     and needs three roles on the subscription to write secrets, manage Key Vault network firewall rules,
@@ -34,25 +33,16 @@
         - User Access Administrator      (write role assignments within rg-techhub-prod)
     Pass -DeploymentSpObjectId <OID> to assign these roles automatically.
 
-    Secret delivery:
-    - localhost:   Prints values to the console for manual configuration
-    - staging:     Updates GitHub Actions environment secret
-    - production:  No secret; the Web app signs in with its managed identity
-
 .PARAMETER Environment
-    Target environment. Determines redirect URIs and secret delivery method.
+    Target environment. Determines the redirect URIs.
     - localhost:   Redirect to https://localhost:<WebPort>/signin-oidc
-    - staging:     Redirect to https://staging-tech.hub.ms/signin-oidc
     - production:  Redirect to https://tech.hub.ms/signin-oidc and https://tech.xebia.ms/signin-oidc
 
 .PARAMETER DisplayName
-    Display name for the app registration. Defaults to 'TechHub <Environment>'.
+    Display name for the app registration. Defaults to 'TechHub Local Dev' or 'TechHub Production'.
 
 .PARAMETER WebPort
     Port number for the local Web app (HTTPS). Only used for localhost. Defaults to 5003.
-
-.PARAMETER SecretExpiryDays
-    Number of days until the client secret expires. Defaults to 90 for localhost, 180 for staging. Not used for production.
 
 .PARAMETER SkipUserAssignment
     Skip adding the current user to the enterprise app on first run.
@@ -60,26 +50,16 @@
 .PARAMETER RemoveExpired
     Remove all expired client secrets.
 
-.PARAMETER GitHubSecretName
-    Name of the GitHub Actions secret (staging only). Defaults to 'AZURE_AD_CLIENT_SECRET'.
-
-.PARAMETER GitHubRepo
-    GitHub repository in 'owner/repo' format (staging only). Defaults to the current repo.
-
 .PARAMETER DeploymentSpObjectId
     Object ID of the GitHub Actions deployment service principal (sp-techhubms).
-    When provided for staging/production, assigns 'Key Vault Secrets Officer',
+    When provided for production, assigns 'Key Vault Secrets Officer',
     'Key Vault Contributor', and 'Resource Policy Contributor' roles at subscription scope,
     plus 'User Access Administrator' at the production resource group scope (required for
     Bicep to create managed identity role assignments). Safe to re-run (idempotent).
 
 .EXAMPLE
     ./scripts/Manage-EntraId.ps1 -Environment localhost
-    First run: create app registration + secret. Subsequent runs: rotate secret.
-
-.EXAMPLE
-    ./scripts/Manage-EntraId.ps1 -Environment staging
-    Create or rotate for staging. Pushes new secret to GitHub Actions.
+    Create the localhost app registration. Run Setup-UserSecrets.ps1 afterwards.
 
 .EXAMPLE
     ./scripts/Manage-EntraId.ps1 -Environment production -RemoveExpired
@@ -88,7 +68,7 @@
 
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('localhost', 'staging', 'production')]
+    [ValidateSet('localhost', 'production')]
     [string]$Environment,
 
     [Parameter(Mandatory = $false)]
@@ -99,20 +79,10 @@ param(
     [int]$WebPort = 5003,
 
     [Parameter(Mandatory = $false)]
-    [ValidateRange(1, 730)]
-    [int]$SecretExpiryDays,
-
-    [Parameter(Mandatory = $false)]
     [switch]$SkipUserAssignment,
 
     [Parameter(Mandatory = $false)]
     [switch]$RemoveExpired,
-
-    [Parameter(Mandatory = $false)]
-    [string]$GitHubSecretName = 'AZURE_AD_CLIENT_SECRET',
-
-    [Parameter(Mandatory = $false)]
-    [string]$GitHubRepo,
 
     [Parameter(Mandatory = $false)]
     [string]$DeploymentSpObjectId
@@ -128,13 +98,8 @@ Set-StrictMode -Version Latest
 if (-not $DisplayName) {
     $DisplayName = switch ($Environment) {
         'localhost'  { 'TechHub Local Dev' }
-        'staging'    { 'TechHub Staging' }
         'production' { 'TechHub Production' }
     }
-}
-
-if (-not $PSBoundParameters.ContainsKey('SecretExpiryDays')) {
-    $SecretExpiryDays = if ($Environment -eq 'localhost') { 90 } else { 180 }
 }
 
 $isLocalhost = $Environment -eq 'localhost'
@@ -179,7 +144,6 @@ Write-Host "===============================================================" -Fo
 Write-Host "  TechHub Entra ID Management" -ForegroundColor White
 Write-Host "  Environment      : $Environment" -ForegroundColor Gray
 Write-Host "  Display Name     : $DisplayName" -ForegroundColor Gray
-Write-Host "  Credential       : $(if ($isProduction) { 'managed identity (no client secret)' } else { "client secret, expires in $SecretExpiryDays days" })" -ForegroundColor Gray
 if ($isLocalhost) {
     Write-Host "  Web Port         : $WebPort" -ForegroundColor Gray
 }
@@ -204,25 +168,6 @@ $accountInfo = $account | ConvertFrom-Json
 $tenantId = $accountInfo.tenantId
 Write-Ok "Azure CLI authenticated (tenant: $tenantId)"
 
-# Only staging writes a GitHub secret, so only staging needs the GitHub CLI
-if ($Environment -eq 'staging') {
-    $null = gh auth status 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        Write-Fail "Not logged in to GitHub CLI. Run 'gh auth login' first."
-        exit 1
-    }
-    Write-Ok "GitHub CLI authenticated"
-
-    if (-not $GitHubRepo) {
-        $GitHubRepo = gh repo view --json nameWithOwner --jq '.nameWithOwner' 2>&1
-        if ($LASTEXITCODE -ne 0) {
-            Write-Fail "Could not determine GitHub repository. Use -GitHubRepo parameter."
-            exit 1
-        }
-    }
-    Write-Ok "GitHub repo: $GitHubRepo"
-}
-
 # ============================================================================
 # DETERMINE REDIRECT URIs
 # ============================================================================
@@ -230,9 +175,6 @@ if ($Environment -eq 'staging') {
 $redirectUris = switch ($Environment) {
     'localhost' {
         @("https://localhost:$($WebPort)/signin-oidc")
-    }
-    'staging' {
-        @("https://staging-tech.hub.ms/signin-oidc")
     }
     'production' {
         @(
@@ -530,37 +472,6 @@ $expiredCount = @($credentials | Where-Object { [datetime]$_.endDateTime -le $no
 Write-Detail "Active secrets: $activeCount, Expired: $expiredCount"
 
 # ============================================================================
-# CREATE NEW CLIENT SECRET (localhost/staging; always appended — old secrets stay valid)
-# ============================================================================
-
-if (-not $isProduction) {
-    Write-Step "Creating new client secret (expires in $SecretExpiryDays days)"
-
-    $endDate = $now.AddDays($SecretExpiryDays).ToString("yyyy-MM-ddTHH:mm:ssZ")
-    $secretDisplayName = "TechHub $Environment $(Get-Date -Format 'yyyy-MM-dd')"
-
-    $secretOutput = az ad app credential reset `
-        --id $clientId `
-        --append `
-        --display-name $secretDisplayName `
-        --end-date $endDate `
-        --query "{password:password}" `
-        -o json 2>&1
-
-    if ($LASTEXITCODE -ne 0) {
-        Write-Fail "Failed to create client secret"
-        Write-Host $secretOutput -ForegroundColor Red
-        exit 1
-    }
-
-    # Filter out Azure CLI warnings (stderr captured by 2>&1) before parsing JSON
-    $secretJson = $secretOutput | Where-Object { $_ -is [string] -and $_ -notmatch '^\s*WARNING' }
-    $secret = ($secretJson | ConvertFrom-Json).password
-    Write-Ok "New secret created: '$secretDisplayName' (expires: $(Get-Date $endDate -Format 'yyyy-MM-dd'))"
-    Write-Detail "Previous secrets remain valid — no downtime during rotation"
-}
-
-# ============================================================================
 # REMOVE EXPIRED SECRETS (optional)
 # ============================================================================
 
@@ -583,31 +494,23 @@ elseif ($RemoveExpired) {
 }
 
 # ============================================================================
-# DELIVER SECRET
+# SUMMARY
 # ============================================================================
 
-$appIdUri = "api://$clientId"
-$scopeName = "Admin.Access"
-$fullScope = "$appIdUri/$scopeName"
-
 if ($isLocalhost) {
-    # ── Localhost: print to console ────────────────────────────────────────
-
     Write-Host ""
     Write-Host "===============================================================" -ForegroundColor DarkCyan
-    Write-Host "  $(if ($isNewApp) { 'Setup' } else { 'Secret Rotation' }) Complete!" -ForegroundColor Green
+    Write-Host "  Setup Complete!" -ForegroundColor Green
     Write-Host "===============================================================" -ForegroundColor DarkCyan
     Write-Host ""
     Write-Host "  App registration  : $DisplayName (appId: $clientId)" -ForegroundColor White
     Write-Host "  Redirect URI      : $($redirectUris -join ', ')" -ForegroundColor White
     Write-Host ""
-    Write-Host "  Next step: run Setup-UserSecrets.ps1 to populate all local user secrets." -ForegroundColor Green
+    Write-Host "  Next step: run Setup-UserSecrets.ps1 to create a client secret and fill all local user secrets." -ForegroundColor Green
     Write-Host "    ./scripts/Setup-UserSecrets.ps1" -ForegroundColor DarkGray
     Write-Host ""
 }
-elseif ($isProduction) {
-    # ── Production: nothing to deliver, the Web app uses its managed identity ──
-
+else {
     Write-Host ""
     Write-Host "===============================================================" -ForegroundColor DarkCyan
     Write-Host "  Setup Complete!" -ForegroundColor Green
@@ -618,61 +521,8 @@ elseif ($isProduction) {
     Write-Host "  Redirect URIs     : $($redirectUris -join ', ')" -ForegroundColor White
     Write-Host ""
 }
-else {
-    # ── Staging: push to GitHub Actions ────────────────────────────────────
-
-    Write-Step "Updating GitHub Actions secrets for '$Environment'"
-
-    $secrets = @{
-        $GitHubSecretName    = $secret
-    }
-
-    $allOk = $true
-    foreach ($entry in $secrets.GetEnumerator()) {
-        $ghArgs = @("secret", "set", $entry.Key, "--repo", $GitHubRepo, "--body", $entry.Value, "--env", $Environment)
-
-        $ghResult = & gh @ghArgs 2>&1
-        if ($LASTEXITCODE -ne 0) {
-            Write-Fail "Failed to set GitHub secret '$($entry.Key)'"
-            Write-Host $ghResult -ForegroundColor Red
-            $allOk = $false
-        }
-        else {
-            Write-Ok "GitHub secret '$($entry.Key)' updated (environment: $Environment)"
-        }
-    }
-
-    if (-not $allOk) {
-        Write-Host ""
-        Write-Host "  Some secrets failed to update. Values for manual setup:" -ForegroundColor Yellow
-        Write-Host "  ┌─────────────────────────────────────────────────────────────" -ForegroundColor DarkGray
-        Write-Host "  │ TenantId     : $tenantId" -ForegroundColor White
-        Write-Host "  │ ClientId     : $clientId" -ForegroundColor White
-        Write-Host "  │ ClientSecret : $secret" -ForegroundColor White
-        Write-Host "  │ Scopes       : $fullScope" -ForegroundColor White
-        Write-Host "  └─────────────────────────────────────────────────────────────" -ForegroundColor DarkGray
-        Write-Host ""
-        exit 1
-    }
-
-    Write-Host ""
-    Write-Host "===============================================================" -ForegroundColor DarkCyan
-    Write-Host "  $(if ($isNewApp) { 'Setup' } else { 'Secret Rotation' }) Complete!" -ForegroundColor Green
-    Write-Host "===============================================================" -ForegroundColor DarkCyan
-    Write-Host ""
-    Write-Host "  Environment       : $Environment" -ForegroundColor White
-    Write-Host "  App Registration  : $DisplayName (appId: $clientId)" -ForegroundColor White
-    Write-Host "  New secret        : $secretDisplayName" -ForegroundColor White
-    Write-Host "  Expires           : $(Get-Date $endDate -Format 'yyyy-MM-dd')" -ForegroundColor White
-    Write-Host "  GitHub secrets    : Updated in '$Environment' environment" -ForegroundColor White
-    Write-Host "  Redirect URIs     : $($redirectUris -join ', ')" -ForegroundColor White
-    Write-Host ""
-    Write-Host "  Old secrets remain valid — deploy at your convenience." -ForegroundColor Gray
-    Write-Host ""
-}
-
 # ============================================================================
-# DEPLOYMENT SP KEY VAULT ROLES (staging/production only)
+# DEPLOYMENT SP KEY VAULT ROLES (production only)
 # ============================================================================
 
 if (-not $isLocalhost -and $DeploymentSpObjectId) {
@@ -714,10 +564,7 @@ if (-not $isLocalhost -and $DeploymentSpObjectId) {
     # User Access Administrator is needed at resource group scope so the SP can create
     # managed identity role assignments during Bicep deployment (e.g. Key Vault Secrets User,
     # Cognitive Services OpenAI User). Contributor alone does not include this permission.
-    $rgName = switch ($Environment) {
-        'staging'    { 'rg-techhub-staging' }
-        'production' { 'rg-techhub-prod' }
-    }
+    $rgName = 'rg-techhub-prod'
 
     # Ensure the resource group exists — on a fresh subscription it won't yet.
     # Bicep (Deploy-Infrastructure.ps1) creates it on first deploy, but the role

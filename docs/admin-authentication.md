@@ -73,11 +73,10 @@ This creates (on first run):
 
 1. An app registration with localhost redirect URIs
 2. An `Admin.Access` API scope
-3. A client secret (90-day expiry by default)
-4. A service principal with "assignment required" enabled
-5. Assigns the current user to the enterprise app
+3. A service principal with "assignment required" enabled
+4. An assignment of the current user to the enterprise app
 
-The script outputs the registration details and points to `Setup-UserSecrets.ps1`, which fills the local user secrets (AzureAd settings, the AI endpoint and the newsletter unsubscribe secret). It never sets the newsletter email endpoint or sender, so a local run cannot send email:
+The script outputs the registration details and points to `Setup-UserSecrets.ps1`, which creates a client secret (90-day expiry by default) and fills the local user secrets (AzureAd settings, the AI endpoint and the newsletter unsubscribe secret). It never sets the newsletter email endpoint or sender, so a local run cannot send email:
 
 ```powershell
 ./scripts/Setup-UserSecrets.ps1
@@ -99,9 +98,9 @@ dotnet user-secrets set AzureAd:TenantId '<tenant-id>'
 dotnet user-secrets set AzureAd:ClientId '<client-id>'
 ```
 
-On subsequent runs, the script detects the existing app registration, skips creation, and only rotates the secret. Old secrets remain valid for overlap — no downtime.
+On subsequent runs, the script detects the existing app registration and skips creation.
 
-Parameters: `-DisplayName`, `-WebPort`, `-SecretExpiryDays`, `-SkipUserAssignment`, `-RemoveExpired`, `-GitHubSecretName` (staging only, defaults to `AZURE_AD_CLIENT_SECRET`), `-GitHubRepo` (staging only, defaults to the current repository), and `-DeploymentSpObjectId`.
+Parameters: `-DisplayName`, `-WebPort`, `-SkipUserAssignment`, `-RemoveExpired` (deletes expired client secrets), and `-DeploymentSpObjectId`.
 
 `-DeploymentSpObjectId` takes the object ID of the GitHub Actions deployment service principal (`sp-techhubms`) and assigns it the roles the deployment needs: Key Vault Secrets Officer, Key Vault Contributor, and Resource Policy Contributor at subscription scope, plus User Access Administrator on `rg-techhub-prod` (so Bicep can create managed identity role assignments). It is safe to re-run.
 
@@ -122,14 +121,11 @@ When the login fails with an `AADSTS70021` or `AADSTS700213` error in the Web ap
 
 ## Secret Rotation
 
-Managed identities only exist in Azure, so local development still uses a client secret. The script appends a new secret without invalidating existing ones:
+Managed identities only exist in Azure, so local development still uses a client secret, valid for 90 days. Replace it with a new one:
 
 ```powershell
-./scripts/Manage-EntraId.ps1 -Environment localhost
 ./scripts/Setup-UserSecrets.ps1 -Force
 ```
-
-There is no separate staging Azure environment. For `-Environment staging` the script still creates a secret and writes it to the `staging` GitHub environment, but nothing uses it: PR previews have admin authentication disabled.
 
 ## Infrastructure
 
@@ -149,6 +145,6 @@ The tenant and client IDs are identifiers, not secrets, so they are committed in
 
 - Auth setup — `src/TechHub.Web/Program.cs`, `src/TechHub.Api/Program.cs`
 - Token handler — `src/TechHub.Web/Services/AdminTokenDelegatingHandler.cs`
-- Entra ID management — `scripts/Manage-EntraId.ps1` (creates the app registration, rotates the localhost secret, sets up the production trust)
+- Entra ID management — `scripts/Manage-EntraId.ps1` (creates the app registrations and sets up the production trust)
 - Bicep modules — `infra/modules/web.bicep`, `infra/modules/api.bicep`
 - CI/CD secrets — `.github/workflows/ci.yml`, `.github/workflows/cd.yml`

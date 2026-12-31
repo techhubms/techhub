@@ -159,12 +159,11 @@ PowerShell automation scripts for development, deployment, and maintenance. All 
 
 #### Identity, secrets, and certificates
 
-- **`Manage-EntraId.ps1`** - Creates the Entra ID app registration and rotates its secret (localhost, staging) or lets it trust the managed identity (production)
+- **`Manage-EntraId.ps1`** - Creates the Entra ID app registration (localhost, production) and lets the production one trust the managed identity
 - **`Assign-AdminUsers.ps1`** - Assigns admin users to the Entra ID enterprise app
 - **`Setup-OidcAuthentication.ps1`** - Configures GitHub Actions OIDC federated credentials and repository variables
 - **`Sync-KeyVaultSecrets.ps1`** - Writes application secrets from environment variables to Key Vault
 - **`Renew-WildcardCertificates.ps1`** - Renews the Let's Encrypt wildcard certificates and imports them into Key Vault and App Service
-- **`Migrate-KeyVaultSecrets.ps1`** - Legacy one-off copy from `kv-techhub-shared` to `kv-techhub-prod`
 
 See [scripts/AGENTS.md](../scripts/AGENTS.md) for scripting guidelines and patterns.
 

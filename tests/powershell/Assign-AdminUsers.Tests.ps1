@@ -25,10 +25,10 @@ Describe "Assign-AdminUsers" {
     }
 
     Context "Parameters" {
-        It "Requires Environment and restricts it to localhost, staging and production" {
+        It "Requires Environment and restricts it to localhost and production" {
             $p = Get-ScriptParameter $scriptPath 'Environment'
             Test-ParameterMandatory $p | Should -BeTrue
-            Get-ParameterValidateSet $p | Should -Be @('localhost', 'staging', 'production')
+            Get-ParameterValidateSet $p | Should -Be @('localhost', 'production')
         }
 
         It "Rejects an unknown environment" {
@@ -42,7 +42,6 @@ Describe "Assign-AdminUsers" {
     Context "App lookup" {
         It "Looks up the enterprise app by the display name of the chosen environment" -ForEach @(
             @{ Environment = 'localhost'; DisplayName = 'TechHub Local Dev' }
-            @{ Environment = 'staging'; DisplayName = 'TechHub Staging' }
             @{ Environment = 'production'; DisplayName = 'TechHub Production' }
         ) {
             Invoke-ScriptUnderTest $scriptPath @{ Environment = $Environment } | Out-Null

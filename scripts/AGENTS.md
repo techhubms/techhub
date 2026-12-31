@@ -93,15 +93,11 @@ See [docs/repository-structure.md](../docs/repository-structure.md) for the comp
 
 ### Identity, secrets, and certificates
 
-- **Manage-EntraId.ps1**: Creates the Entra ID app registration and rotates its secret (localhost, staging) or lets it trust the managed identity (production). See [docs/admin-authentication.md](../docs/admin-authentication.md).
+- **Manage-EntraId.ps1**: Creates the Entra ID app registration (localhost, production) and lets the production one trust the managed identity. See [docs/admin-authentication.md](../docs/admin-authentication.md).
 - **Assign-AdminUsers.ps1**: Idempotently assigns the admin users to the Entra ID enterprise app. The user list is in the script.
 - **Setup-OidcAuthentication.ps1**: Configures GitHub Actions OIDC federated credentials and the repository variables.
 - **Sync-KeyVaultSecrets.ps1**: Writes application secrets from environment variables to Key Vault. Called by `Deploy-Infrastructure.ps1`.
 - **Renew-WildcardCertificates.ps1**: Renews the Let's Encrypt wildcard certificates and redeploys `wildcardCert.bicep`. See [docs/wildcard-certificates.md](../docs/wildcard-certificates.md).
-
-### Legacy (one-off)
-
-- **Migrate-KeyVaultSecrets.ps1**: One-time copy of secrets from `kv-techhub-shared` to `kv-techhub-prod`. Only relevant to the old shared-resource-group setup.
 
 ### CD Pipeline Deployment Strategy
 

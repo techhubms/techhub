@@ -221,7 +221,7 @@ Run only on `main` after the quality gate passes, and never on PRs.
 
 #### Release Annotations
 
-After each production deploy, `scripts/Add-AppInsightsAnnotation.ps1` creates an Application Insights release annotation (release name = image tag, plus commit, actor, and run URL), so deployments show up as markers on the telemetry charts.
+After each production deploy, `scripts/Add-AppInsightsAnnotation.ps1` creates an Application Insights release annotation (release name = image tag, plus commit, actor, and run URL), so deployments show up as markers on the telemetry charts. The annotation ID contains the run attempt, because Application Insights rejects an ID that already exists and a rerun is a deployment of its own.
 
 #### Container Image Retention
 

@@ -724,7 +724,7 @@ jobs:
             -SubscriptionId "bc8ab567-c645-4e51-9317-992203eb369a" `
             -ResourceGroupName "rg-techhub-prod" `
             -AppInsightsName "appi-techhub-prod" `
-            -AnnotationId "${{ github.run_id }}" `
+            -AnnotationId "${{ github.run_id }}-${{ github.run_attempt }}" `
             -ReleaseName "${{ needs.build-and-push.outputs.image-tag }}" `
             -Commit "${{ github.sha }}" `
             -DeployedBy "${{ github.actor }}" `
