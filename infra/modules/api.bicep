@@ -132,6 +132,11 @@ var staticEnvVars = [
     value: 'techhub-api'
   }
   {
+    // Stops the _APPRESOURCEPREVIEW_ metric: an always-zero record with every export batch, about 1 GB a month in total.
+    name: 'OTEL_DOTNET_AZURE_MONITOR_ENABLE_RESOURCE_METRICS'
+    value: 'false'
+  }
+  {
     // Required for DefaultAzureCredential / ManagedIdentityCredential to select the correct
     // user-assigned managed identity. Without this, IMDS returns HTTP 400 when multiple
     // identities exist or when the managed identity endpoint requires an explicit client_id.

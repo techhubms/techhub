@@ -154,6 +154,8 @@ public static class ServiceDefaultsExtensions
                 metrics.AddView("aspnetcore.components.render_diff.size", MetricStreamConfiguration.Drop);
                 metrics.AddView("aspnetcore.authentication.authenticate.duration", MetricStreamConfiguration.Drop);
                 metrics.AddView("dns.lookup.duration", MetricStreamConfiguration.Drop);
+                metrics.AddView("http.client.connection.duration", MetricStreamConfiguration.Drop);
+                metrics.AddView("http.client.request.time_in_queue", MetricStreamConfiguration.Drop);
                 metrics.AddView("aspnetcore.memory_pool.*", MetricStreamConfiguration.Drop);
                 metrics.AddView("kestrel.connection.duration", MetricStreamConfiguration.Drop);
 
@@ -182,7 +184,7 @@ public static class ServiceDefaultsExtensions
                            //     so no span is ever created, not just filtered after the fact.
                            //   - additionalTraceFilter: caller-supplied predicate for
                            //     service-specific suppression (e.g. Web passes Blazor disconnect
-                           //     and bot-crawler filters; Api passes nothing).
+                           //     and bot-crawler filters; Api passes nothing here).
                            options.Filter = httpContext =>
                                !IsHealthProbeRequest(httpContext.Request.Path) &&
                                !ProbeDetector.IsProbeRequest(httpContext.Request.Path.Value) &&

@@ -4,14 +4,14 @@ using TechHub.Web.Telemetry;
 
 namespace TechHub.Web.Tests.Telemetry;
 
-public class BlazorHubNoiseSuppressorTests
+public class BlazorNoiseSuppressorTests
 {
     // ─── Failed ComponentHub activities are suppressed ───────────────────────
 
     [Fact]
     public void OnEnd_UpdateRootComponentsActivity_ErrorStatus_ClearsRecordedFlag()
     {
-        var suppressor = new BlazorHubNoiseSuppressor();
+        var suppressor = new BlazorNoiseSuppressor();
         using var activity = CreateActivity(
             "Microsoft.AspNetCore.Components.Server.ComponentHub/UpdateRootComponents",
             ActivityStatusCode.Error);
@@ -30,7 +30,7 @@ public class BlazorHubNoiseSuppressorTests
     [InlineData("Microsoft.AspNetCore.Components.Server.ComponentHub")]
     public void OnEnd_AnyComponentHubActivity_ErrorStatus_ClearsRecordedFlag(string displayName)
     {
-        var suppressor = new BlazorHubNoiseSuppressor();
+        var suppressor = new BlazorNoiseSuppressor();
         using var activity = CreateActivity(displayName, ActivityStatusCode.Error);
 
         suppressor.OnEnd(activity);
@@ -46,7 +46,7 @@ public class BlazorHubNoiseSuppressorTests
     [InlineData(ActivityStatusCode.Unset)]
     public void OnEnd_ComponentHubActivity_NonErrorStatus_LeavesRecordedFlagUnchanged(ActivityStatusCode statusCode)
     {
-        var suppressor = new BlazorHubNoiseSuppressor();
+        var suppressor = new BlazorNoiseSuppressor();
         using var activity = CreateActivity(
             "Microsoft.AspNetCore.Components.Server.ComponentHub/UpdateRootComponents",
             statusCode);
@@ -67,7 +67,7 @@ public class BlazorHubNoiseSuppressorTests
     [InlineData("SomeOtherHub/UpdateRootComponents")]
     public void OnEnd_NonComponentHubActivity_LeavesRecordedFlagUnchanged(string displayName)
     {
-        var suppressor = new BlazorHubNoiseSuppressor();
+        var suppressor = new BlazorNoiseSuppressor();
         using var activity = CreateActivity(displayName, ActivityStatusCode.Error); // even with Error status
 
         suppressor.OnEnd(activity);
@@ -81,7 +81,7 @@ public class BlazorHubNoiseSuppressorTests
     {
         // Verifies the bitwise operation does not inadvertently flip flags on unrecorded
         // ComponentHub activities that were already suppressed upstream.
-        var suppressor = new BlazorHubNoiseSuppressor();
+        var suppressor = new BlazorNoiseSuppressor();
         using var activity = new Activity(
             "Microsoft.AspNetCore.Components.Server.ComponentHub/UpdateRootComponents");
 
@@ -91,6 +91,30 @@ public class BlazorHubNoiseSuppressorTests
         suppressor.OnEnd(activity);
 
         activity.ActivityTraceFlags.HasFlag(ActivityTraceFlags.Recorded).Should().BeFalse();
+    }
+
+    // ─── Component route activities repeat the page request ─────────────────
+
+    [Theory]
+    [InlineData("Route /ai -> TechHub.Web.Components.Pages.SectionCollection", ActivityStatusCode.Unset, false)]
+    [InlineData("Route /ai -> TechHub.Web.Components.Pages.SectionCollection", ActivityStatusCode.Error, true)]
+    [InlineData("Event onclick -> TechHub.Web.Components.SubNav", ActivityStatusCode.Unset, true)]
+    public void OnEnd_ComponentsActivity_OnlyDropsSuccessfulRoutes(string displayName, ActivityStatusCode statusCode, bool expectedKept)
+    {
+        var suppressor = new BlazorNoiseSuppressor();
+        using var source = new ActivitySource("Microsoft.AspNetCore.Components");
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = candidate => ReferenceEquals(candidate, source),
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded
+        };
+        ActivitySource.AddActivityListener(listener);
+        using var activity = source.StartActivity(displayName)!;
+        activity.SetStatus(statusCode);
+
+        suppressor.OnEnd(activity);
+
+        activity.ActivityTraceFlags.HasFlag(ActivityTraceFlags.Recorded).Should().Be(expectedKept);
     }
 
     // ─── Helper ───────────────────────────────────────────────────────────────
