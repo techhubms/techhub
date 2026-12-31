@@ -13,6 +13,7 @@ public class FrontierEngineeringFeedMigrationTests : IClassFixture<DatabaseFixtu
 {
     private const string OldName = "Microsoft ISE Developer Blog";
     private const string NewName = "Microsoft Frontier Company Engineering Blog";
+    private const string OldestBlog = "https://devblogs.microsoft.com/ise/";
     private const string OldBlog = "https://devblogs.microsoft.com/frontier-engineering/";
     private const string NewBlog = "https://devblogs.microsoft.com/microsoft-frontier-company-engineering/";
 
@@ -69,20 +70,53 @@ public class FrontierEngineeringFeedMigrationTests : IClassFixture<DatabaseFixtu
         transaction.Rollback();
     }
 
-    [Fact]
-    public async Task Migration_PostAlreadyStoredAtItsNewAddress_DoesNotFail()
+    [Theory]
+    [InlineData(OldestBlog, OldBlog)]
+    [InlineData(OldBlog, NewBlog)]
+    public async Task Migration_PostStoredAtTwoAddresses_MovesOneToTheNewAddress(string firstBlog, string secondBlog)
     {
-        // Arrange: the feed address was already corrected in the admin, so a post came in a second time
+        // Arrange: addresses are unique, so moving both rows would fail and keep the app from starting
         using var transaction = _fixture.Connection.BeginTransaction();
-        await RestoreOldFeedAsync(NewBlog + "feed/", transaction);
-        await AddPostAsync("post-old", OldBlog + "twice/", "Text", OldName, transaction);
-        await AddPostAsync("post-new", NewBlog + "twice/", "Text", OldName, transaction);
+        await RestoreOldFeedAsync(OldBlog + "feed/", transaction);
+        foreach (var (slug, blog) in new[] { ("twice-1", firstBlog), ("twice-2", secondBlog) })
+        {
+            await AddPostAsync(slug, blog + "twice/", "Text", OldName, transaction);
+            await _fixture.Connection.ExecuteAsync(
+                "INSERT INTO processed_urls (external_url, status, feed_name) VALUES (@Url, 'succeeded', @OldName)",
+                new { Url = blog + "twice/", OldName }, transaction);
+        }
 
         // Act
-        var act = () => RunMigrationAsync(transaction);
+        await RunMigrationAsync(transaction);
 
         // Assert
-        await act.Should().NotThrowAsync();
+        foreach (var table in new[] { "content_items", "processed_urls" })
+        {
+            var urls = (await _fixture.Connection.QueryAsync<string>(
+                $"SELECT external_url FROM {table} WHERE external_url LIKE '%/twice/'", transaction: transaction)).ToList();
+            urls.Should().HaveCount(2).And.ContainSingle(url => url == NewBlog + "twice/");
+        }
+
+        transaction.Rollback();
+    }
+
+    [Fact]
+    public async Task Migration_FeedsAtBothOldAddresses_MovesOneToTheNewAddress()
+    {
+        // Arrange
+        using var transaction = _fixture.Connection.BeginTransaction();
+        await RestoreOldFeedAsync(OldBlog + "feed/", transaction);
+        await _fixture.Connection.ExecuteAsync(
+            "INSERT INTO rss_feed_configs (name, url, output_dir) VALUES ('Second feed', @Url, '_news')",
+            new { Url = OldestBlog + "feed/" }, transaction);
+
+        // Act
+        await RunMigrationAsync(transaction);
+
+        // Assert
+        var moved = await _fixture.Connection.QueryAsync<string>(
+            "SELECT name FROM rss_feed_configs WHERE url = @Url", new { Url = NewBlog + "feed/" }, transaction);
+        moved.Should().ContainSingle().Which.Should().Be(NewName);
         transaction.Rollback();
     }
 
