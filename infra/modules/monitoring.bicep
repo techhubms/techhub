@@ -25,8 +25,8 @@ param actionGroupId string = ''
 @description('Tags applied to the Log Analytics workspace, Application Insights component and availability resources')
 param tags object = {}
 
-// No Azure Monitor Private Link Scope (AMPLS) / private endpoint for this workspace, unlike
-// Key Vault, PostgreSQL, and AI Foundry — deliberately, not an oversight:
+// No Azure Monitor Private Link Scope (AMPLS) / private endpoint or firewall for this workspace,
+// unlike Key Vault, PostgreSQL, and AI Foundry — deliberately, not an oversight:
 // - Application Insights JS SDK sends browser (RUM/client-side) telemetry directly from end-user
 //   browsers on the public internet. Browsers cannot reach our VNet, so ingestion MUST stay public
 //   for that telemetry to arrive at all — an AMPLS would not let us close it.

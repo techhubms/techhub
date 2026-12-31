@@ -1,9 +1,10 @@
 # Network Architecture
 
-Tech Hub uses a **single VNet** in the production resource group. Key Vault, AI Foundry, and
-PostgreSQL are all reached over **private endpoints** in a dedicated subnet — App Service
-traffic to these services never touches the public internet. Admin access to each service goes
-through public access with IP-based firewall rules instead.
+Tech Hub uses a **single VNet** in the production resource group. App Service sites reach
+PostgreSQL over a **private endpoint**, and Key Vault and AI Foundry over **VNet service
+endpoints**: their firewalls only accept traffic from the App Service subnets and from
+allowlisted admin IPs. Admin access to each service goes through public access with IP-based
+firewall rules.
 
 ## Topology
 
@@ -28,21 +29,14 @@ Prod VNet — vnet-techhub-prod (10.2.0.0/16) [rg-techhub-prod]
     │    │
     │    └── app-techhub-{api,web}-pr-{N} — same public/VNet-restricted split as prod, per PR
     │
+    │    Both App Service subnets reach kv-techhub-prod over the Microsoft.KeyVault service endpoint;
+    │    snet-app-service also reaches oai-techhub-prod over Microsoft.CognitiveServices
+    │
     └── snet-private-endpoints (10.2.2.0/27) — private endpoint NICs only
          │
-         ├── pe-psql-techhub-prod → psql-techhub-prod
-         │       → App Service sites reach PostgreSQL over the VNet via
-         │         privatelink.postgres.database.azure.com (Private DNS Zone)
-         │
-         ├── pe-kv-techhub-prod → kv-techhub-prod
-         │       → App Service sites reach Key Vault over the VNet via
-         │         privatelink.vaultcore.azure.net (Private DNS Zone)
-         │
-         └── pe-oai-techhub-prod → oai-techhub-prod
-                 → App Service sites reach AI Foundry over the VNet via
-                   privatelink.openai.azure.com (Private DNS Zone, app-facing endpoint),
-                   privatelink.cognitiveservices.azure.com (Private DNS Zone, other data-plane APIs), and
-                   privatelink.services.ai.azure.com (Private DNS Zone, AI Foundry project/agent APIs)
+         └── pe-psql-techhub-prod → psql-techhub-prod
+                 → App Service sites reach PostgreSQL over the VNet via
+                   privatelink.postgres.database.azure.com (Private DNS Zone)
 ```
 
 ## Address Spaces
@@ -63,8 +57,8 @@ There are three subnets:
   preview deploy and deletes it once the last PR preview site is torn down, so it never bills
   while no PR previews are active. Subnet delegation is independent of any specific Plan
   resource, so recreating the Plan later re-integrates with the same subnet without issue.
-- `snet-private-endpoints` (`10.2.2.0/27`), hosts the PostgreSQL, Key Vault, and AI Foundry
-  private endpoint NICs — private endpoints cannot share a subnet delegated to
+- `snet-private-endpoints` (`10.2.2.0/27`), hosts the PostgreSQL private endpoint NICs —
+  private endpoints cannot share a subnet delegated to
   `Microsoft.Web/serverFarms`
 
 No hub-spoke peering.
@@ -97,9 +91,9 @@ Admin access to Azure resources is controlled via per-resource IP firewall rules
 
 | Resource | Firewall Mechanism | Access |
 |----------|-------------------|--------|
-| Key Vault | Private endpoint (VNet traffic) + `networkAcls.ipRules` (admin traffic) | App Service sites via private endpoint; admin IPs via public access; default deny, `AzureServices` bypass (see [Key Vault](#key-vault)) |
+| Key Vault | `networkAcls.virtualNetworkRules` (VNet traffic) + `networkAcls.ipRules` (admin traffic) | App Service sites via service endpoint; admin IPs via public access; default deny, `AzureServices` bypass (see [Key Vault](#key-vault)) |
 | PostgreSQL | Private endpoint (VNet traffic) + per-IP/range firewall rules (admin traffic) | App Service sites via private endpoint; admin IPs via public access; default deny otherwise |
-| AI Foundry | Private endpoint (VNet traffic) + `networkAcls.ipRules` (admin traffic) | App Service sites via private endpoint; admin IPs via public access; default deny, no trusted-services bypass |
+| AI Foundry | `networkAcls.virtualNetworkRules` (VNet traffic) + `networkAcls.ipRules` (admin traffic) | API site via service endpoint; admin IPs via public access; default deny, no trusted-services bypass |
 | Log Analytics | Public ingestion + query enabled | RBAC-protected |
 | App Insights | Public ingestion + query enabled | RBAC-protected; browser JS SDK over public internet |
 
@@ -138,15 +132,14 @@ The production Key Vault (`kv-techhub-prod`) stores:
 
 Security:
 
-- **Public access**: Enabled only when admin IPs are configured; admin IPs allowlisted via
-  `networkAcls.ipRules`; default deny. The trusted Microsoft services bypass is on
+- **Public access**: Enabled, but the firewall denies everything except the App Service subnets
+  (`networkAcls.virtualNetworkRules`) and admin IPs (`networkAcls.ipRules`). The trusted Microsoft services bypass is on
   (`bypass: 'AzureServices'`) because the App Service certificate import (`Microsoft.Web/certificates`)
   runs outside the customer's VNet and can only reach the public endpoint. With `bypass: 'None'`
   the import fails with a generic "does not have access" error. RBAC is enforced either way.
   `Renew-WildcardCertificates.ps1` also adds and removes a temporary IP rule for the machine it runs on.
-- **Private endpoint**: `pe-kv-techhub-prod` in `snet-private-endpoints`, resolved via the
-  `privatelink.vaultcore.azure.net` Private DNS Zone linked to the VNet — App Service sites reach
-  Key Vault entirely over the VNet, replacing the previous VNet service endpoint
+- **Service endpoint**: `Microsoft.KeyVault` on both App Service subnets (PR previews read the
+  registry token too). See [Service Endpoints Instead of Private Endpoints](#service-endpoints-instead-of-private-endpoints)
 - **Authorization**: RBAC (Key Vault Administrator role for admins; Key Vault Secrets User for
   the managed identity used by App Service sites)
 
@@ -228,22 +221,14 @@ outbound newsletter email delivery.
 
 ## AI Foundry (OpenAI)
 
-The production AI Foundry account (`oai-techhub-prod`) is secured the same way as Key Vault and
-PostgreSQL — no public access without an allowlisted admin IP, and App Service sites reach it over
-a private endpoint.
+The production AI Foundry account (`oai-techhub-prod`) is secured the same way as Key Vault: a
+firewall that denies everything except the production App Service subnet and admin IPs, plus RBAC.
 
-- **Public access**: Enabled only when admin IPs are configured; admin IPs allowlisted via
-  `networkAcls.ipRules`; default deny; `bypass: 'None'` (no trusted Microsoft services bypass)
-- **Private endpoint**: `pe-oai-techhub-prod` in `snet-private-endpoints`. The account is kind
-  `AIServices` (multi-service — "Foundry Tools" in Microsoft's private endpoint DNS reference),
-  and the application calls the endpoint at `<account>.openai.azure.com` (see
-  `AiCategorizationOptions.Endpoint`). Per Microsoft's documented DNS zone mapping for
-  `Microsoft.CognitiveServices/accounts` (subresource `account`), the private endpoint's DNS zone
-  group registers all three zones: `privatelink.openai.azure.com` (required — resolves the domain
-  the app actually calls), `privatelink.cognitiveservices.azure.com`, and
-  `privatelink.services.ai.azure.com` (both recommended, for other Cognitive Services/AI Foundry
-  data-plane calls) — all linked to the VNet so App Service sites reach AI Foundry entirely over the
-  VNet
+- **Public access**: Enabled, but the firewall denies everything except the production App Service
+  subnet (`networkAcls.virtualNetworkRules`) and admin IPs (`networkAcls.ipRules`); `bypass: 'None'`
+  (no trusted Microsoft services bypass)
+- **Service endpoint**: `Microsoft.CognitiveServices` on `snet-app-service`. PR previews have no
+  access: AI categorization is off there
 - **Authentication**: RBAC — `Cognitive Services OpenAI User` role (`5e0bd9bd-7b93-4f28-af87-19fc36ad61bd`)
   assigned to `id-techhub-prod`. No API key is used; the application acquires an Entra token with
   `DefaultAzureCredential` and the `https://cognitiveservices.azure.com/.default` scope.
@@ -253,10 +238,23 @@ automatically, provided you have the `Cognitive Services OpenAI User` RBAC role 
 an allowlisted admin IP (`ADMIN_IP_ADDRESSES`) — AI Foundry no longer accepts unrestricted public
 traffic. Find your object ID with: `az ad signed-in-user show --query id -o tsv`
 
+## Service Endpoints Instead of Private Endpoints
+
+Key Vault and AI Foundry used to have private endpoints. Those cost about €14 a month together,
+including their DNS zones, while service endpoints are free.
+
+- **What stays the same**: only the App Service subnets and admin IPs get through the firewall,
+  traffic from the sites stays on the Microsoft network, and every request still needs an Entra
+  token with the right role (AI Foundry has key authentication disabled).
+- **What is weaker**: the sites connect to the public address of the service, so the firewall
+  rules are the only network protection. A wrong rule exposes the login, not the data.
+- **PostgreSQL keeps its private endpoint**: Flexible Server does not support service endpoints, and
+  the alternative is allowing outbound IP addresses that are shared with other Azure customers.
+
 ## Monitoring (Application Insights / Log Analytics)
 
-Unlike Key Vault, PostgreSQL, and AI Foundry, **Application Insights and Log Analytics have no
-private endpoint / Azure Monitor Private Link Scope (AMPLS)**. Both `publicNetworkAccessForIngestion`
+**Application Insights and Log Analytics have no network restrictions and no Azure Monitor Private
+Link Scope (AMPLS)**. Both `publicNetworkAccessForIngestion`
 and `publicNetworkAccessForQuery` are left `Enabled`. This is deliberate, not an oversight:
 
 - **Browser (RUM/client-side) telemetry requires public ingestion.** The App Insights JS SDK sends
@@ -271,8 +269,8 @@ and `publicNetworkAccessForQuery` are left `Enabled`. This is deliberate, not an
   access through the VNet.
 
 If this trade-off changes (e.g. compliance requirements demand private query, or admin access moves
-behind a VPN), revisit adding an AMPLS following the same private-endpoint pattern used for Key
-Vault/PostgreSQL/AI Foundry.
+behind a VPN), revisit adding an AMPLS following the same private-endpoint pattern used for
+PostgreSQL.
 
 ## Deploy Order
 

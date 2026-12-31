@@ -2,7 +2,7 @@ param location string
 param siteName string
 param appServicePlanId string
 
-@description('Subnet resource ID (delegated to Microsoft.Web/serverFarms) used for Regional VNet Integration — required to reach Key Vault/PostgreSQL/AI Foundry private endpoints')
+@description('Subnet resource ID (delegated to Microsoft.Web/serverFarms) used for Regional VNet Integration — required to reach Key Vault, PostgreSQL and AI Foundry')
 param vnetIntegrationSubnetId string
 
 @description('Subnet resource ID that is allowed to call this app (the Web app\'s VNet integration subnet). All other inbound traffic is denied — this keeps the API non-publicly-reachable, listening only for traffic routed from the Web app over the VNet.')
@@ -255,8 +255,8 @@ resource api 'Microsoft.Web/sites@2023-12-01' = {
     // user-assigned identity instead of a system-assigned one.
     keyVaultReferenceIdentity: identityId
     // Route all outbound traffic (including Key Vault reference resolution) through the
-    // VNet integration subnet so it reaches Key Vault/PostgreSQL/AI Foundry over their
-    // private endpoints — keeps all backing-service traffic on the VNet.
+    // VNet integration subnet: PostgreSQL is reached over its private endpoint, and Key Vault
+    // and AI Foundry only accept traffic from this subnet.
     vnetRouteAllEnabled: true
     siteConfig: {
       linuxFxVersion: 'DOCKER|${imageReference}'

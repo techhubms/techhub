@@ -2,7 +2,7 @@ param location string
 param siteName string
 param appServicePlanId string
 
-@description('Subnet resource ID (delegated to Microsoft.Web/serverFarms) used for Regional VNet Integration — required to reach Key Vault private endpoint and to call the API app')
+@description('Subnet resource ID (delegated to Microsoft.Web/serverFarms) used for Regional VNet Integration — required to reach Key Vault and to call the API app')
 param vnetIntegrationSubnetId string
 
 @description('GitHub Container Registry organization/namespace for image names (e.g. techhubms → ghcr.io/techhubms/...)')
