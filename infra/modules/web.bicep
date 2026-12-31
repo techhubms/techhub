@@ -89,6 +89,11 @@ var staticEnvVars = [
     value: 'techhub-web'
   }
   {
+    // Stops the _APPRESOURCEPREVIEW_ metric: an always-zero record with every export batch, about 1 GB a month in total.
+    name: 'OTEL_DOTNET_AZURE_MONITOR_ENABLE_RESOURCE_METRICS'
+    value: 'false'
+  }
+  {
     // 1-9: higher makes the GC compact more often and keep the heap smaller, at the cost of CPU.
     name: 'DOTNET_GCConserveMemory'
     value: '5'

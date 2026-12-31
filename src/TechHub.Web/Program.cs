@@ -31,13 +31,14 @@ var builder = WebApplication.CreateBuilder(args);
 // SuppressIfClientError clears ActivityTraceFlags.Recorded for 4xx responses so they are
 // not exported to App Insights and do not inflate the requests/failed metric.
 // additionalActivityProcessor: suppresses failed ComponentHub/UpdateRootComponents activities
-// (Blazor Server push to disconnected circuits, success=false resultCode=0 in App Insights).
+// (Blazor Server push to disconnected circuits, success=false resultCode=0 in App Insights) and the
+// component route activity that repeats every page request.
 // CA2000 suppressed: TracerProviderBuilder.AddProcessor takes ownership and disposes the processor.
 #pragma warning disable CA2000 // Dispose objects before losing scope
 builder.AddServiceDefaults(
     additionalTraceFilter: WebTelemetryFilters.ShouldTrace,
     additionalResponseEnricher: WebTelemetryFilters.SuppressIfClientError,
-    additionalActivityProcessor: new BlazorHubNoiseSuppressor());
+    additionalActivityProcessor: new BlazorNoiseSuppressor());
 #pragma warning restore CA2000 // Dispose objects before losing scope
 
 // MCP telemetry: the SDK's own spans/metrics (method, tool name, duration) plus our content-level metrics.

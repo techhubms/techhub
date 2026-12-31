@@ -23,7 +23,7 @@ The shared `AddServiceDefaults()` method configures:
 - **Metrics**: ASP.NET Core request metrics, HTTP client metrics, a small allowlist of .NET runtime memory metrics and the memory probes (see [Memory Diagnostics](#memory-diagnostics)). All other runtime metrics are dropped to keep ingestion volume low
 - **Tracing**: ASP.NET Core request traces (health probe endpoints excluded), HTTP client dependency traces
 
-High-volume routing matches, Blazor navigation and render-diff, authentication timing, DNS lookups, ASP.NET memory-pool and Kestrel connection-duration metrics are dropped. Request duration, HTTP dependencies, rate limits, connection counts, memory diagnostics and MCP metrics remain available. Trace filtering and metric filtering are independent.
+High-volume routing matches, Blazor navigation and render-diff, authentication timing, DNS lookups, outgoing connection duration and queue time, ASP.NET memory-pool and Kestrel connection-duration metrics are dropped. Request duration, HTTP dependencies, rate limits, connection counts, memory diagnostics and MCP metrics remain available. Trace filtering and metric filtering are independent.
 
 When `APPLICATIONINSIGHTS_CONNECTION_STRING` is set, `UseAzureMonitor()` exports all three signals to Application Insights. When `OTEL_EXPORTER_OTLP_ENDPOINT` is set (local dev), `UseOtlpExporter()` sends the same signals to the Aspire Dashboard. Both exporters can run simultaneously.
 
@@ -144,6 +144,20 @@ This makes the span appear on the **Failures** blade in Application Insights, en
 
 Scanner/probe requests and bot crawlers are **excluded entirely** from tracing by the `options.Filter` predicate in `ConfigureOpenTelemetry` (see `Extensions.cs`). Probe paths are filtered via `ProbeDetector.IsProbeRequest()` and bot user agents via `WebTelemetryFilters.IsBotRequest()` — no Activity span is ever started for these requests, so they cannot appear on the Failures blade at all.
 
+## Keeping Log Volume Low
+
+Log Analytics charges per GB after the first 5 GB a month, and most page views come from crawlers. Besides the filters above, three kinds of records are left out:
+
+| Left out | Why | Where |
+|---|---|---|
+| API calls made for a page view that Web does not record | The Azure Monitor sampler in the API ignores the caller's decision, so the calls for every crawler page view were still logged. The API now follows the `traceparent` header. Responses with status 500 or higher are not dropped by this rule | `ApiTelemetryFilters.SuppressIfCallerNotRecorded` |
+| Successful `Route ... -> ...` dependencies of page requests | Blazor emits one per page view. It repeats the recorded request and only measures the route lookup. Navigation inside an open circuit is kept, because it has no page request | `BlazorNoiseSuppressor` |
+| The `_APPRESOURCEPREVIEW_` metric | An always-zero record sent with every export batch | `OTEL_DOTNET_AZURE_MONITOR_ENABLE_RESOURCE_METRICS` |
+
+Under heavy load the Azure Monitor sampler can also leave out requests, before the response status is known. If it leaves out a Web request, the API calls of that request are left out too.
+
+Request metrics (`http.server.request.duration`) are not filtered, so total traffic including crawlers stays visible there.
+
 ## Suppressing Structural-Noise 4xx
 
 Even after probe and bot suppression, some requests that reach the full Blazor pipeline produce 404 or 405 responses that are structural noise — not real errors:
@@ -222,6 +236,7 @@ The MCP server at `/mcp` emits two kinds of signals, both exported through the r
 | `APPLICATIONINSIGHTS_CONNECTION_STRING` | Enables Azure Monitor exporter | Bicep (staging/prod), not set locally |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Enables OTLP exporter for Aspire Dashboard | Aspire AppHost (auto), docker-compose |
 | `OTEL_SERVICE_NAME` | Cloud role name in Application Insights / service name in Aspire | Bicep, docker-compose, Aspire AppHost (auto) |
+| `OTEL_DOTNET_AZURE_MONITOR_ENABLE_RESOURCE_METRICS` | Set to `false` to leave out the `_APPRESOURCEPREVIEW_` metric | Bicep |
 
 ### Infrastructure
 
@@ -238,6 +253,8 @@ The MCP server at `/mcp` emits two kinds of signals, both exported through the r
 - [CircuitCountHandler.cs](../src/TechHub.Web/Services/CircuitCountHandler.cs) - Open and connected Blazor circuit counts
 - [Extensions.cs](../src/TechHub.ServiceDefaults/Extensions.cs) (`ConfigureOpenTelemetry`) - Inline `options.Filter` excludes health probes and scanner probes via `ProbeDetector.IsProbeRequest()` before any span is created
 - [WebTelemetryFilters.cs](../src/TechHub.Web/Telemetry/WebTelemetryFilters.cs) - Web-specific trace filters: suppresses `/_blazor/disconnect` 499s, bot requests, and clears `ActivityTraceFlags.Recorded` for 404/405 responses via `SuppressIfClientError`
+- [BlazorNoiseSuppressor.cs](../src/TechHub.Web/Telemetry/BlazorNoiseSuppressor.cs) - Drops failed hub calls and the component route activities of page requests
+- [ApiTelemetryFilters.cs](../src/TechHub.Api/Telemetry/ApiTelemetryFilters.cs) - Drops API calls for page views that Web does not record
 - [McpTelemetry.cs](../src/TechHub.Web/MCP/McpTelemetry.cs) - MCP content metrics and activity source
 - [App.razor](../src/TechHub.Web/Components/App.razor) - Browser SDK and GA4 script injection
 - [AppHost.cs](../src/TechHub.AppHost/AppHost.cs) - Aspire service orchestration

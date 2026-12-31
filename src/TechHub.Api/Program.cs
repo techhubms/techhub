@@ -11,6 +11,7 @@ using TechHub.Api.Endpoints;
 using TechHub.Api.HealthChecks;
 using TechHub.Api.Middleware;
 using TechHub.Api.Services;
+using TechHub.Api.Telemetry;
 using TechHub.Core.Configuration;
 using TechHub.Core.Interfaces;
 using TechHub.Core.Logging;
@@ -24,7 +25,8 @@ using TechHub.ServiceDefaults;
 var builder = WebApplication.CreateBuilder(args);
 
 // Add Aspire service defaults (OpenTelemetry, service discovery, resilience, health checks)
-builder.AddServiceDefaults();
+// SuppressIfCallerNotRecorded drops the calls made for crawler page views, which the Web frontend does not record either.
+builder.AddServiceDefaults(additionalResponseEnricher: ApiTelemetryFilters.SuppressIfCallerNotRecorded);
 
 // Register startup state tracking service as singleton
 builder.Services.AddSingleton<StartupStateService>();
