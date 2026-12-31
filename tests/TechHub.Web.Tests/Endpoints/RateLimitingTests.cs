@@ -28,7 +28,7 @@ public class RateLimitingTests(DevelopmentWebFixture development, ProductionWebF
     private const string McpPath = "/mcp";
     private const int RssLimit = 20;
     private const int McpLimit = 60;
-    private const int AuthorLimit = 20;
+    private const int AuthorLimit = 5;
 
     // ── web-rss ─────────────────────────────────────────────────────────────
 

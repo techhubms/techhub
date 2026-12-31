@@ -56,6 +56,7 @@ Special pages sit outside this structure: `/`, `/about`, `/mcp`, `/newsletter/*`
 |-------|------|----------------- |
 | OTel trace filter | `src/TechHub.ServiceDefaults/Extensions.cs` | Suppresses spans before they are created |
 | Web-specific trace filter | `src/TechHub.Web/Telemetry/WebTelemetryFilters.cs` | Suppresses Blazor disconnect, bot, /api probes |
+| Crawler blocking | `src/TechHub.Web/Middleware/CrawlerBlockingMiddleware.cs` | Refuses configured crawlers with 403 |
 | Security headers | `src/TechHub.Web/Middleware/SecurityHeadersMiddleware.cs` | Adds XSS/clickjacking headers to all responses |
 | HTTP method filter | `src/TechHub.Web/Middleware/HttpMethodFilterMiddleware.cs` | Rejects disallowed HTTP methods (OPTIONS, PUT, DELETE, PATCH, etc.) with 405 |
 | MCP origin validation | `src/TechHub.Web/Middleware/McpOriginValidationMiddleware.cs` | Rejects `/mcp` requests with an untrusted `Origin` (403) |
@@ -77,8 +78,10 @@ Every HTTP request passes through these stages in order. A stage that produces a
 |---|-------|-----------------|-----------------|
 | 0 | Telemetry filter | `ServiceDefaultsExtensions` + `WebTelemetryFilters` | No Activity span created (suppress before the fact) |
 | 1a | Forwarded headers | `UseForwardedHeaders` | Sets real client IP from `X-Forwarded-For` |
-| 1b | Exception handler | `UseExceptionHandler` (non-dev) | Catches unhandled exceptions, renders `/Error` |
-| 1c | Status code pages | `UseStatusCodePagesWithReExecute` | Re-executes empty 4xx responses at `/not-found`, except HEAD and `/_blazor` |
+| 1b | Crawler blocking | `CrawlerBlockingMiddleware` | **403** for user agents in `CrawlerBlocking:UserAgents`, except for `/robots.txt` |
+| 1c | Response compression | `UseResponseCompression` | Compresses pages, feeds and the sitemap when the client accepts it; not for admin, sign-in and `/_blazor` paths |
+| 1d | Exception handler | `UseExceptionHandler` (non-dev) | Catches unhandled exceptions, renders `/Error` |
+| 1e | Status code pages | `UseStatusCodePagesWithReExecute` | Re-executes empty 4xx responses at `/not-found`, except HEAD and `/_blazor` |
 | 2a | HSTS | `UseHsts` (non-dev) | Adds `Strict-Transport-Security` header |
 | 2b | Security headers | `SecurityHeadersMiddleware` | Adds CSP, X-Frame-Options, etc. via `OnStarting` |
 | 2c | HTTP method filter | `HttpMethodFilterMiddleware` | **405** for OPTIONS/PUT/DELETE/PATCH/CONNECT/TRACE and POST outside the allowed paths |
@@ -106,7 +109,10 @@ Every HTTP request passes through these stages in order. A stage that produces a
 ```mermaid
 flowchart TD
     REQ[HTTP Request] --> FH[ForwardedHeaders\nResolve real client IP]
-    FH --> EXC[UseExceptionHandler\nnon-dev only]
+    FH --> CRAWL{CrawlerBlockingMiddleware\nBlocked user agent?}
+    CRAWL -->|Yes| R403C[403 Forbidden]
+    CRAWL -->|No| COMP[UseResponseCompression\nexcluding admin, sign-in, /_blazor]
+    COMP --> EXC[UseExceptionHandler\nnon-dev only]
     EXC --> SCP[UseStatusCodePagesWithReExecute\nexcluding /_blazor]
     SCP --> HSTS["UseHsts (non-dev)\nStrict-Transport-Security"]
     HSTS --> SEC[SecurityHeadersMiddleware\nRegister OnStarting callback]
@@ -175,6 +181,16 @@ Because `IsKnownStaticAssetOrExtensionless` returns `true` for any path with no 
 ### Forwarded Headers
 
 `UseForwardedHeaders` trusts `X-Forwarded-For` and `X-Forwarded-Proto` from the Azure App Service reverse proxy. `KnownIPNetworks` and `KnownProxies` are both cleared because the proxy IPs are internal and dynamic. This must run first so that `RemoteIpAddress` reflects the real client IP before rate limiting partitions by it.
+
+### Crawler Blocking
+
+`CrawlerBlockingMiddleware` answers **403** with a one-line text to every request whose `User-Agent` contains one of the names in `CrawlerBlocking:UserAgents` (`appsettings.json`). It is for crawlers that cause a lot of traffic, bring no visitors and do not reliably follow [robots.txt](#robotstxt); `robots.txt` itself stays readable for them. It runs before the status code pages, so a blocked crawler does not get the full not-found page. Do not add crawlers that fetch a page because a person asked for it: `facebookexternalhit` makes the link previews on Facebook and WhatsApp, and `ChatGPT-User` or `Perplexity-User` open a page for someone's question. A crawler that pretends to be a browser cannot be recognized this way; the [rate limits](#rate-limiting) are the only protection against those.
+
+### Response Compression
+
+Rendered pages, feeds and the sitemap are compressed (Brotli or gzip) when the client accepts it. Outgoing traffic is billed, and pages shrink to between 30% and 50% of their size. Other content types are left alone: `MapStaticAssets` serves assets that were compressed at build time, and images lose their `Vary` header (see [Cache Header Strategy](#cache-header-strategy)), so a shared cache could give a compressed copy to a client that cannot read it.
+
+Compressing HTTPS responses can leak a secret when a page contains both that secret and text the attacker controls (the BREACH attack). Admin and sign-in paths are therefore never compressed. Public pages contain no fixed secrets: the antiforgery token and the Blazor state are encrypted with a new value on every response. Keep that in mind when adding a secret or personal data to a public page. The Blazor hub (`/_blazor`) is left out because its WebSocket has its own compression.
 
 ### Exception Handler
 
@@ -447,11 +463,13 @@ Rate limiting protects the public web surface against excessive requests and bot
 | Policy | Limit | Queue | Applied to |
 |---|---|---|---|
 | `web-general` | 90 requests/min per IP | 5 | Blazor routes except author detail pages, including the SignalR hub (`/_blazor`) |
-| `web-authors` | 20 requests/min per IP | none | Author detail pages (`/all/authors/{authorName}`) instead of `web-general` |
+| `web-authors` | 5 requests/min per IP | none | Author detail pages (`/all/authors/{authorName}`) instead of `web-general` |
 | `web-rss` | 20 requests/min per IP | none | RSS proxy endpoints (`/all/feed.xml`, `/{section}/feed.xml`, `/{section}/roundups/feed.xml`) |
 | `web-mcp` | 60 requests/min per IP | none | `/mcp` |
 
 A page load costs several permits of `web-general`: the document request plus, for the interactive circuit, the SignalR negotiate request and the WebSocket upgrade. A request over the limit waits in the queue until the next window (up to a minute), and one that does not fit in the queue gets **429**.
+
+**Author page limit**: `web-authors` can be low because visitors rarely send author page requests. Once the page is interactive, selecting an author, going to another page of authors and typing in the filter all go over the Blazor circuit. Only opening a page directly or in a new tab, reloading, submitting the filter with Enter or the Search button, and going back after such a full page load count. Without JavaScript every click counts. Visitors behind one shared IP address share the limit.
 
 **Author page concurrency**: a distributed crawl requests author pages from many IPs, so the per-IP limit never triggers while the large HTML responses add up in memory (the Web app has crashed with an `OutOfMemoryException` under such a crawl). A global concurrency limiter therefore caps how many `web-authors` requests render at the same time across all clients. It runs after the per-IP policy and the dotted-name check, so a client over its quota gets **429** without taking a place in the queue, and only requests that will really render wait for a slot. `RateLimiting:AuthorPageConcurrency` (default 4) sets the number of simultaneous renders and `RateLimiting:AuthorPageQueue` (default 16) how many requests wait for a free slot. A request waits at most `RateLimiting:AuthorPageQueueTimeoutSeconds` (default 10, allowed 1–3600; the app refuses to start with a value outside the allowed ranges of the three author page settings, and these settings are read once at startup, so a later configuration change cannot affect other requests) for a slot, in arrival order, and leaves the queue immediately when it times out or the client disconnects. The same limit applies to the dotted-name check, which waits for the shared author list when the cache is cold: if the list is not there in time the request gets the same 503, and `HEAD` requests still never take a render slot. A request that does not fit in the queue, or that waits longer, gets **503** with `Retry-After: 10`, because the server is busy rather than the client being over its quota. These rejections are tagged `techhub.load_shed` on the request trace, which the Failed HTTP requests alert ignores (see [telemetry.md](telemetry.md)); the 503 of the dotted-name check is not tagged, because a slow author list is a real fault that should count. While a page renders, its author list and item fetches are cancelled when the client disconnects, so the render gives its slot back (the shared author list fetch itself keeps running). Loopback clients in Development and requests with the E2E bypass token are exempt.
 
@@ -567,7 +585,10 @@ The practical consequence: any extension-less path whose first segment matches `
 | `/version` | Deployment version probe |
 | `/not-found` | 404 error page |
 | `/Error` | ASP.NET error handler page |
+| `/all/authors` | Author pages only list content that the section pages list too. There are thousands of them, and crawlers caused most of the site's page traffic there |
 | `/admin` | Admin section |
+
+Crawlers that are [blocked by the server](#crawler-blocking) are also listed with `Disallow: /`.
 
 The file also points crawlers to `https://tech.hub.ms/sitemap.xml`.
 
@@ -581,6 +602,7 @@ The file also points crawlers to `https://tech.hub.ms/sitemap.xml`.
 | URL normalization middleware | [src/TechHub.Web/Middleware/UrlNormalizationMiddleware.cs](../src/TechHub.Web/Middleware/UrlNormalizationMiddleware.cs) |
 | Invalid segment filter | [src/TechHub.Web/Middleware/InvalidRouteSegmentMiddleware.cs](../src/TechHub.Web/Middleware/InvalidRouteSegmentMiddleware.cs) |
 | Static file cache middleware | [src/TechHub.Web/Middleware/StaticFilesCacheMiddleware.cs](../src/TechHub.Web/Middleware/StaticFilesCacheMiddleware.cs) |
+| Crawler blocking middleware | [src/TechHub.Web/Middleware/CrawlerBlockingMiddleware.cs](../src/TechHub.Web/Middleware/CrawlerBlockingMiddleware.cs) |
 | Security headers middleware | [src/TechHub.Web/Middleware/SecurityHeadersMiddleware.cs](../src/TechHub.Web/Middleware/SecurityHeadersMiddleware.cs) |
 | Admin token validation | [src/TechHub.Web/Middleware/AdminTokenValidationMiddleware.cs](../src/TechHub.Web/Middleware/AdminTokenValidationMiddleware.cs) |
 | Probe detector (shared) | [src/TechHub.Core/Security/ProbeDetector.cs](../src/TechHub.Core/Security/ProbeDetector.cs) |

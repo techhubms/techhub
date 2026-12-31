@@ -86,7 +86,7 @@ Twitter Card tags are emitted by the `SeoMetaTags` component. When an `og:image`
 
 ## robots.txt
 
-The `robots.txt` file is served as a static file from `src/TechHub.Web/wwwroot/robots.txt`. It allows all crawlers while disallowing paths that have no indexable content:
+The `robots.txt` file is served as a static file from `src/TechHub.Web/wwwroot/robots.txt`. It allows crawlers on all content while disallowing these paths:
 
 - `/_blazor` — Blazor SignalR negotiation traffic
 - `/_framework` — .NET framework assets
@@ -96,7 +96,10 @@ The `robots.txt` file is served as a static file from `src/TechHub.Web/wwwroot/r
 - `/version` — Deployment version probe
 - `/not-found` — 404 error page (not a real content destination)
 - `/Error` — ASP.NET error handler page
+- `/all/authors` — Author pages: they only list content that the section pages list too, and crawling them caused most of the site's page traffic
 - `/admin` — Admin section (not for public indexing)
+
+Crawlers that the server refuses altogether are listed separately, see [url-routing.md](url-routing.md#crawler-blocking).
 
 The file also points crawlers to `https://tech.hub.ms/sitemap.xml`.
 

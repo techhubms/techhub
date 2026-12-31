@@ -92,6 +92,19 @@ builder.Services.AddHsts(options =>
     options.Preload = true;
 });
 
+// Compresses rendered pages, feeds and the sitemap only. Static assets are already compressed at build time, and images
+// lose their Vary header in StaticFilesCacheMiddleware, so a shared cache could not tell compressed copies apart.
+// EnableForHttps is safe here (BREACH): the admin and sign-in paths are left out in the pipeline below, and the
+// antiforgery token and circuit state in public pages are encrypted with a new value on every response.
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.MimeTypes = ["text/html", "application/xml", "application/rss+xml"];
+});
+
+builder.Services.AddOptions<CrawlerBlockingOptions>()
+    .BindConfiguration(CrawlerBlockingOptions.ConfigurationKey);
+
 // Add services to the container.
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
@@ -421,8 +434,9 @@ builder.Services.AddRateLimiter(options =>
     AddPerIpPolicy("web-general", permitLimit: 90, queueLimit: 5);
 
     // Author detail pages render a large author sidebar; bound repeated crawls without
-    // consuming the quota needed for the visitor's SignalR connection.
-    AddPerIpPolicy(AuthorRenderLimiter.PolicyName, permitLimit: 20, queueLimit: 0);
+    // consuming the quota needed for the visitor's SignalR connection. The limit can be this low because
+    // selecting authors, paging and typing in the filter go over the circuit and send no page request.
+    AddPerIpPolicy(AuthorRenderLimiter.PolicyName, permitLimit: 5, queueLimit: 0);
 
     // RSS feed endpoints: stricter limit — bot-targeted content syndication.
     AddPerIpPolicy("web-rss", permitLimit: 20, queueLimit: 0);
@@ -534,6 +548,18 @@ var forwardedHeadersOptions = new ForwardedHeadersOptions
 forwardedHeadersOptions.KnownIPNetworks.Clear();
 forwardedHeadersOptions.KnownProxies.Clear();
 app.UseForwardedHeaders(forwardedHeadersOptions);
+
+// Before the status code pages, so a blocked crawler gets a short answer instead of the full not-found page.
+app.UseMiddleware<CrawlerBlockingMiddleware>();
+
+// Wraps everything that writes a body. Admin and sign-in responses can hold secrets next to request input,
+// and the Blazor hub has its own compression.
+app.UseWhen(
+    ctx => !ctx.Request.Path.StartsWithSegments("/admin", StringComparison.OrdinalIgnoreCase) &&
+        !ctx.Request.Path.StartsWithSegments("/MicrosoftIdentity", StringComparison.OrdinalIgnoreCase) &&
+        !ctx.Request.Path.StartsWithSegments("/signin-oidc", StringComparison.OrdinalIgnoreCase) &&
+        !ctx.Request.Path.StartsWithSegments("/_blazor", StringComparison.OrdinalIgnoreCase),
+    branch => branch.UseResponseCompression());
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())

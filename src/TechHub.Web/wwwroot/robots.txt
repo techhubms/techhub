@@ -12,7 +12,18 @@ Disallow: /version
 Disallow: /not-found
 Disallow: /Error
 
+# Author pages only list content that the section pages list too, and there are thousands of them
+Disallow: /all/authors
+
 # Admin section — not for public indexing
 Disallow: /admin
+
+# Also refused by the server, because they do not reliably follow these rules (CrawlerBlocking in appsettings.json)
+User-agent: Bytespider
+User-agent: meta-webindexer
+User-agent: DeepSeekBot
+User-agent: iaskspider
+User-agent: ISSCyberRiskCrawler
+Disallow: /
 
 Sitemap: https://tech.hub.ms/sitemap.xml
