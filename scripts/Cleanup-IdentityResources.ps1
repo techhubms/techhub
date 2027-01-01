@@ -85,6 +85,8 @@ function Assert-PreviewIdentityUnused {
 
     foreach ($subscription in $subscriptions) {
         $roles = @(Invoke-AzJson @('role', 'assignment', 'list', '--all', '--subscription', $subscription, '--assignee-object-id', $Preview.principalId, '--fill-principal-name', 'false', '--fill-role-definition-name', 'false'))
+        # --include-inherited requires a scoped query; --all is still needed for descendant grants.
+        $roles += @(Invoke-AzJson @('role', 'assignment', 'list', '--subscription', $subscription, '--scope', "/subscriptions/$subscription", '--include-inherited', '--assignee-object-id', $Preview.principalId, '--fill-principal-name', 'false', '--fill-role-definition-name', 'false'))
         foreach ($role in $roles) {
             if ($role.scope -ine $VaultId -or $role.roleDefinitionId -inotmatch "/$SecretsRole$") {
                 throw "Preview identity has an additional role assignment: $($role.id)"
@@ -92,7 +94,7 @@ function Assert-PreviewIdentityUnused {
         }
     }
 
-    $query = "Resources | where tostring(identity) contains '$($Preview.id)' or tostring(properties) contains '$($Preview.id)' | where id !~ '$($Preview.id)' | project id, type, name | limit 1"
+    $query = "Resources | where tostring(identity) contains '$($Preview.id)' or tostring(properties) contains '$($Preview.id)' or tostring(identity) contains '$($Preview.principalId)' or tostring(properties) contains '$($Preview.principalId)' | where id !~ '$($Preview.id)' | project id, type, name | limit 1"
     $body = @{ subscriptions = $subscriptions; query = $query; options = @{ resultFormat = 'objectArray' } } | ConvertTo-Json -Depth 5 -Compress
     $inventory = Invoke-AzJson @('rest', '--method', 'post', '--url', 'https://management.azure.com/providers/Microsoft.ResourceGraph/resources?api-version=2021-03-01', '--body', $body)
     if (-not $inventory.PSObject.Properties['data'] -or -not $inventory.PSObject.Properties['resultTruncated'] -or

@@ -279,8 +279,9 @@ cleanup, and set `TECHHUB_PREVIEW_INVENTORY_CONFIRMED` to the preview identity's
 principal ID as a GitHub repository variable (or local environment variable). The account needs
 subscription-wide Azure Resource Graph and role-assignment read access, plus Microsoft Graph
 `Application.Read.All` or `Application.ReadWrite.All`. Cleanup inventories Azure resource
-references and role assignments across accessible subscriptions, the identity's own federated
-credentials, and app-registration federated credentials. It aborts on a reference, extra role,
+references by ARM resource ID and principal ID, plus role assignments across accessible
+subscriptions, including grants inherited from management groups. It also checks the identity's
+own federated credentials and app-registration federated credentials. It aborts on a reference, extra role,
 incomplete inventory, non-enabled visible subscription, missing permission or missing attestation;
 the attestation is necessary because Azure cannot reveal subscriptions invisible to the account
 or references outside Resource Graph. If the identity was already

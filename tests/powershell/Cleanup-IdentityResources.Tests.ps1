@@ -49,6 +49,7 @@ Describe 'Cleanup-IdentityResources' {
         Add-CliRule $cli 'az' '^az role assignment list .*--assignee-object-id preview' (ConvertTo-Json -InputObject $previewAssignments)
         Add-CliRule $cli 'az' '^az role assignment list .*--assignee-object-id api' (ConvertTo-Json -InputObject $apiAssignments)
         Add-CliRule $cli 'az' '^az role assignment list .*--assignee-object-id web' (ConvertTo-Json -InputObject $webAssignments)
+        Add-CliRule $cli 'az' '^az role assignment list (?=.*--scope /subscriptions/[^/ ]+(?: |$))(?=.*--include-inherited)' '[]' -First
     }
 
     AfterEach { Restore-EnvironmentVariable $savedEnv }
@@ -78,6 +79,29 @@ Describe 'Cleanup-IdentityResources' {
         @(Get-CliCalls $cli '^az (identity delete|role assignment delete)') | Should -BeNullOrEmpty
     }
 
+    It 'Refuses to delete an identity referenced only by its principal ID in resource properties' {
+        $previewPrincipalId = '51e27522-c65c-44ae-b01a-94e411e7dba0'
+        $env:TECHHUB_PREVIEW_INVENTORY_CONFIRMED = $previewPrincipalId
+        $identities = @(
+            @{ name = 'id-techhub-prod'; principalId = 'api'; id = '/identity/api' }
+            @{ name = 'id-techhub-pr'; principalId = $previewPrincipalId; id = '/identity/preview' }
+        )
+        Add-CliRule $cli 'az' '^az identity list' (ConvertTo-Json -InputObject $identities) -First
+        $assignments = @((New-TestAssignment '/assign/preview-vault' $vault $secretsRole))
+        Add-CliRule $cli 'az' "^az role assignment list --all .*--assignee-object-id $previewPrincipalId" (ConvertTo-Json -InputObject $assignments) -First
+        $reference = @{
+            data = @(@{ id = '/other-vault'; properties = @{ accessPolicies = @(@{ objectId = $previewPrincipalId }) } })
+            resultTruncated = 'false'
+        }
+        Add-CliRule $cli 'az' "^az rest --method post --url https://management\.azure\.com/providers/Microsoft\.ResourceGraph.*tostring\(properties\) contains '$previewPrincipalId'" (ConvertTo-Json $reference -Depth 10 -Compress) -First
+
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
+
+        $result.Error | Should -Not -BeNullOrEmpty
+        $result.Error.Exception.Message | Should -Be 'Preview identity is referenced by an Azure resource'
+        @(Get-CliCalls $cli '^az (identity delete|role assignment delete)') | Should -BeNullOrEmpty
+    }
+
     It 'Refuses to delete an identity with its own federated credentials' {
         Add-CliRule $cli 'az' '^az identity federated-credential list' '[{"name":"active"}]' -First
         $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
@@ -90,6 +114,17 @@ Describe 'Cleanup-IdentityResources' {
         Add-CliRule $cli 'az' '^az role assignment list .*--assignee-object-id preview' (ConvertTo-Json -InputObject $other) -First
         $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
         $result.Error | Should -Not -BeNullOrEmpty
+        @(Get-CliCalls $cli '^az (identity delete|role assignment delete)') | Should -BeNullOrEmpty
+    }
+
+    It 'Refuses to delete an identity with an inherited management-group assignment' {
+        $assignments = @((New-TestAssignment '/assign/management-group' '/providers/Microsoft.Management/managementGroups/platform' $contributorRole))
+        Add-CliRule $cli 'az' '^az role assignment list (?=.*--scope /subscriptions/subscription(?: |$))(?=.*--include-inherited)(?=.*--assignee-object-id preview(?: |$))(?!.*--all(?: |$))' (ConvertTo-Json -InputObject $assignments) -First
+
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
+
+        $result.Error | Should -Not -BeNullOrEmpty
+        $result.Error.Exception.Message | Should -Be 'Preview identity has an additional role assignment: /assign/management-group'
         @(Get-CliCalls $cli '^az (identity delete|role assignment delete)') | Should -BeNullOrEmpty
     }
 
