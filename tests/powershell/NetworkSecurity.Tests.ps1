@@ -1,10 +1,32 @@
 Describe "Network security" {
+    BeforeAll {
+        # A top-level Bicep declaration, up to its closing brace in the first column.
+        function Get-BicepBlock([string]$File, [string]$Declaration) {
+            $content = Get-Content (Join-Path $PSScriptRoot "../../infra/$File") -Raw
+            [regex]::Match($content, "(?ms)^$Declaration\s.*?^\}").Value
+        }
+    }
+
     It "Uses different outbound subnets and only permits Web to call the API" {
-        $applications = Get-Content (Join-Path $PSScriptRoot '../../infra/applications.bicep') -Raw
-        $applications | Should -Match 'vnetIntegrationSubnetId:\s*appServiceSubnet.id'
-        $applications | Should -Match 'vnetIntegrationSubnetId:\s*webSubnet.id'
-        $applications | Should -Match 'allowedCallerSubnetId:\s*webSubnet.id'
-        $applications | Should -Not -Match 'allowedCallerSubnetId:\s*appServiceSubnet.id'
+        $api = Get-BicepBlock 'applications.bicep' 'module apiApp'
+        $web = Get-BicepBlock 'applications.bicep' 'module webApp'
+        $api | Should -Match 'vnetIntegrationSubnetId:\s*appServiceSubnet\.id'
+        $api | Should -Match 'allowedCallerSubnetId:\s*webSubnet\.id'
+        $web | Should -Match 'vnetIntegrationSubnetId:\s*webSubnet\.id'
+    }
+
+    It "Attaches each egress NSG and its rules to the intended subnet" {
+        $vnet = Get-BicepBlock 'modules/network.bicep' 'resource vnet'
+        $vnet | Should -Match 'name:\s*appServiceSubnetName\s+properties:\s*\{\s*addressPrefix:\s*appServiceSubnetPrefix\s+networkSecurityGroup:\s*\{\s*id:\s*apiNsg\.id'
+        $vnet | Should -Match 'name:\s*webSubnetName\s+properties:\s*\{\s*addressPrefix:\s*webSubnetPrefix\s+networkSecurityGroup:\s*\{\s*id:\s*webNsg\.id'
+
+        foreach ($nsg in 'apiNsg', 'webNsg') {
+            $block = Get-BicepBlock 'modules/network.bicep' "resource $nsg"
+            foreach ($rule in 'dnsOutbound', 'denyPrivateOutbound', 'denyOtherOutbound') {
+                $block | Should -Match "(?m)^\s+$rule\s*$"
+            }
+        }
+        Get-BicepBlock 'modules/network.bicep' 'resource webNsg' | Should -Not -Match 'AllowPostgresOutbound'
     }
 
     It "Allows both sites to resolve secrets but only API to use the AI service endpoint" {
