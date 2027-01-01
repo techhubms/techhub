@@ -118,7 +118,7 @@ resource webNsg 'Microsoft.Network/networkSecurityGroups@2025-01-01' = {
       dnsOutbound
       denyPrivateOutbound
       {
-        name: 'AllowPublicHttpsOutbound'
+        name: 'AllowPublicWebOutbound'
         properties: {
           priority: 300
           direction: 'Outbound'
@@ -126,9 +126,9 @@ resource webNsg 'Microsoft.Network/networkSecurityGroups@2025-01-01' = {
           protocol: 'Tcp'
           sourceAddressPrefix: '*'
           sourcePortRange: '*'
-          // API, Entra ID, Key Vault, telemetry and CDN requests use public HTTPS endpoints.
+          // HTTPS service dependencies can require HTTP certificate-revocation checks.
           destinationAddressPrefix: '*'
-          destinationPortRange: '443'
+          destinationPortRanges: ['80', '443']
         }
       }
       denyOtherOutbound

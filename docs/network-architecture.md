@@ -58,7 +58,7 @@ segmentation, not separate compute isolation.
 
 | NSG | Applied to | Rules |
 |-----|------------|-------|
-| `nsg-techhub-web-egress` | `snet-web` | Allow Azure DNS on TCP/UDP 53 and public HTTPS on TCP 443. Deny RFC1918 private destinations before the HTTPS allow, then deny all other outbound traffic |
+| `nsg-techhub-web-egress` | `snet-web` | Allow Azure DNS on TCP/UDP 53 and public HTTP/HTTPS on TCP 80/443, including certificate-revocation checks. Deny RFC1918 private destinations before the public web allow, then deny all other outbound traffic |
 | `nsg-techhub-api-egress` | `snet-app-service` | Allow Azure DNS and TCP 5432 to the private-endpoint subnet. Deny other RFC1918 private destinations, then allow public HTTP/HTTPS on TCP 80/443 and deny other outbound traffic |
 | `nsg-techhub-postgres` | `snet-private-endpoints` | Allow inbound TCP 5432 only from the API subnet, then deny other inbound traffic before Azure's default VNet allow |
 
@@ -72,7 +72,8 @@ application traffic through their integrations. Container image pulls retain the
 platform routing and are not covered by these outbound rules.
 
 The API must download feeds and articles from arbitrary public hosts, including HTTP redirects.
-The Web site needs public HTTPS for the API, Entra ID, Key Vault and telemetry. These rules
+The Web site needs public HTTPS for the API, Entra ID, Key Vault and telemetry, and HTTP
+for certificate-revocation checks. These rules
 reduce private lateral access and restrict ports, but cannot prevent data exfiltration over
 allowed HTTP/HTTPS. An NSG does not filter by hostname. Service firewalls and separate
 least-privilege identities remain necessary.
