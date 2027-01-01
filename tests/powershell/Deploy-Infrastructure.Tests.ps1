@@ -11,7 +11,7 @@ Describe "Deploy-Infrastructure" {
                     'infra/infrastructure.bicep'                       = '// bicep'
                     'infra/parameters/prod-infrastructure.bicepparam' = $paramsText
                 } }
-            $root = New-ScriptSandbox -Scripts @('Deploy-Infrastructure.ps1') -StubScripts @{ 'Sync-KeyVaultSecrets.ps1' = $SyncStub; 'Cleanup-IdentityResources.ps1' = (New-RecordingStubScript) } -Files $files
+            $root = New-ScriptSandbox -Scripts @('Deploy-Infrastructure.ps1') -StubScripts @{ 'Sync-KeyVaultSecrets.ps1' = $SyncStub } -Files $files
             $sandboxes.Add($root)
             $result = Invoke-ScriptUnderTest (Join-Path $root 'scripts/Deploy-Infrastructure.ps1') $Parameters
             $result | Add-Member -NotePropertyName Sandbox -NotePropertyValue $root -PassThru
@@ -27,13 +27,10 @@ Describe "Deploy-Infrastructure" {
         $sandboxes = [System.Collections.Generic.List[string]]::new()
         $cli = New-CliFake
         $az = [pscustomobject]@{
-            ContainerApps = @()
-            Env           = $null
             EmailDomain   = $null
             DeployParams  = $null
             ParamsFileAtDeploy = $null
             States        = [System.Collections.Generic.Queue[string]]::new()
-            Removed       = [System.Collections.Generic.List[string]]::new()
             ValidationErrors = $null
             ValidationParamsFile = $null
             ValidationParamsContent = $null
@@ -54,19 +51,8 @@ Describe "Deploy-Infrastructure" {
             if (-not $WhatIfPreference) { & $az.DeployBehavior }
         }
         Mock Get-AzResource {
-            switch ($ResourceType) {
-                'Microsoft.App/containerApps' { $az.ContainerApps }
-                'Microsoft.App/managedEnvironments' { $az.Env }
-                'Microsoft.Communication/emailServices/domains' { $az.EmailDomain }
-            }
+            if ($ResourceType -eq 'Microsoft.Communication/emailServices/domains') { $az.EmailDomain }
         }
-        Mock Remove-AzResource { $az.Removed.Add($ResourceId) }
-        Mock Get-AzPostgreSqlFlexibleServerFirewallRule { $null }
-        Mock Remove-AzPostgreSqlFlexibleServerFirewallRule { }
-        Mock Get-AzNatGateway { $null }
-        Mock Remove-AzNatGateway { }
-        Mock Get-AzPublicIpAddress { $null }
-        Mock Remove-AzPublicIpAddress { }
         Mock Get-AzDeployment { }
         Mock Get-AzDeploymentOperation { @() }
         Mock Get-AzResourceGroupDeploymentOperation { @() }
@@ -112,12 +98,6 @@ Describe "Deploy-Infrastructure" {
         }
 
         Context "Temporary parameter files" {
-            It "Runs cleanup after a deployment" {
-                $result = Start-InfraDeploy @{ Mode = 'deploy' }
-                $result.ExitCode | Should -Be 0
-                @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'Cleanup-IdentityResources' }) | Should -HaveCount 1
-            }
-
             It "Uses correctly rebased temporary parameters and leaves the original file unchanged" {
                 $result = Start-InfraDeploy @{ Mode = 'whatif' }
 
@@ -223,17 +203,7 @@ Describe "Deploy-Infrastructure" {
             $result.ExitCode | Should -Be 1
             $result.Output | Should -Match 'different tenant or subscription'
             Should -Invoke New-AzDeployment -Times 0 -Exactly
-            Should -Invoke Remove-AzResource -Times 0 -Exactly
             @(Get-StubScriptCalls $result.Sandbox) | Should -BeNullOrEmpty
-        }
-
-        It "Passes the deployed tenant and subscription to cleanup" {
-            $result = Start-InfraDeploy @{ Mode = 'deploy' }
-
-            # Splatted argument order is not deterministic.
-            $call = @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'Cleanup-IdentityResources' })
-            $call | Should -Match '-TenantId:? tenant\b'
-            $call | Should -Match '-SubscriptionId:? subscription\b'
         }
     }
 
@@ -244,8 +214,6 @@ Describe "Deploy-Infrastructure" {
             $result.ExitCode | Should -Be 0
             Should -Invoke Test-AzDeployment -Times 1 -Exactly -ParameterFilter { $Location -eq 'swedencentral' -and $TemplateFile -like '*infra/infrastructure.bicep' }
             Should -Invoke New-AzDeployment -Times 0 -Exactly
-            Should -Invoke Remove-AzResource -Times 0 -Exactly
-            @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'Cleanup-IdentityResources' }) | Should -BeNullOrEmpty
         }
 
         It "Exits 1 and prints each validation message when the template is invalid" {
@@ -261,15 +229,12 @@ Describe "Deploy-Infrastructure" {
     }
 
     Context "WhatIf mode" {
-        It "Runs New-AzDeployment with -WhatIf and never deletes or deploys" {
+        It "Runs New-AzDeployment with -WhatIf and never deploys" {
             $result = Start-InfraDeploy
 
             $result.ExitCode | Should -Be 0
             Should -Invoke Test-AzDeployment -Times 1 -Exactly
             Should -Invoke New-AzDeployment -Times 1 -Exactly -ParameterFilter { $WhatIf }
-            Should -Invoke Remove-AzResource -Times 0 -Exactly
-            Should -Invoke Remove-AzNatGateway -Times 0 -Exactly
-            @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'Cleanup-IdentityResources' }) | Should -BeNullOrEmpty
             $result.Output | Should -Match 'What-If completed'
         }
 
@@ -295,57 +260,13 @@ Describe "Deploy-Infrastructure" {
             $result.Output | Should -Match 'Base infrastructure deployed successfully'
         }
 
-        It "Deletes the decommissioned Container Apps before the environment and before deploying" {
-            $az.ContainerApps = @(
-                [pscustomobject]@{ ResourceId = '/subs/x/containerApps/api'; Name = 'api' }
-                [pscustomobject]@{ ResourceId = '/subs/x/containerApps/web'; Name = 'web' }
-            )
-            $az.Env = [pscustomobject]@{ ResourceId = '/subs/x/managedEnvironments/cae-techhub-prod' }
-
-            $result = Start-InfraDeploy @{ Mode = 'deploy' }
-
-            $result.ExitCode | Should -Be 0
-            $az.Removed | Should -Be @('/subs/x/containerApps/api', '/subs/x/containerApps/web', '/subs/x/managedEnvironments/cae-techhub-prod')
-        }
-
-        It "Treats already-removed Container Apps resources as success" {
-            $result = Start-InfraDeploy @{ Mode = 'deploy' }
-
-            $result.ExitCode | Should -Be 0
-            $result.Output | Should -Match 'No Container Apps present'
-            $result.Output | Should -Match 'Container Apps Environment not present'
-            $az.Removed | Should -BeNullOrEmpty
-        }
-
-        It "Removes stale PostgreSQL firewall rules only when they exist" {
-            Mock Get-AzPostgreSqlFlexibleServerFirewallRule { if ($Name -eq 'allow-nat-gateway') { [pscustomobject]@{ Name = $Name } } }
-
-            $result = Start-InfraDeploy @{ Mode = 'deploy' }
-
-            $result.ExitCode | Should -Be 0
-            Should -Invoke Remove-AzPostgreSqlFlexibleServerFirewallRule -Times 1 -Exactly -ParameterFilter {
-                $Name -eq 'allow-nat-gateway' -and $ServerName -eq 'psql-techhub-prod' -and $ResourceGroupName -eq 'rg-techhub-prod'
-            }
-        }
-
-        It "Removes the decommissioned NAT Gateway and its public IP when present" {
-            Mock Get-AzNatGateway { [pscustomobject]@{ Name = 'natgw-techhub-prod' } }
-            Mock Get-AzPublicIpAddress { [pscustomobject]@{ Name = 'pip-nat-techhub-prod' } }
-
-            Start-InfraDeploy @{ Mode = 'deploy' } | Out-Null
-
-            Should -Invoke Remove-AzNatGateway -Times 1 -Exactly -ParameterFilter { $Name -eq 'natgw-techhub-prod' }
-            Should -Invoke Remove-AzPublicIpAddress -Times 1 -Exactly -ParameterFilter { $Name -eq 'pip-nat-techhub-prod' }
-        }
-
         It "Exports the ACS endpoint and then runs Sync-KeyVaultSecrets.ps1" {
             $result = Start-InfraDeploy @{ Mode = 'deploy' }
 
             $result.ExitCode | Should -Be 0
             $env:NEWSLETTER_ACS_ENDPOINT | Should -Be 'https://acs.example.net'
-            @(Get-StubScriptCalls $result.Sandbox) | Should -HaveCount 2
+            @(Get-StubScriptCalls $result.Sandbox) | Should -HaveCount 1
             @(Get-StubScriptCalls $result.Sandbox)[0] | Should -Match '^Sync-KeyVaultSecrets.ps1'
-            @(Get-StubScriptCalls $result.Sandbox)[1] | Should -Match '^Cleanup-IdentityResources.ps1 .*-Phase:? Infrastructure'
         }
 
         It "Exits 1 when the secret sync fails" {
@@ -387,7 +308,7 @@ Describe "Deploy-Infrastructure" {
             $result.ExitCode | Should -Be 0
             $result.Output | Should -Match "Reattached — deployment 'techhub-prod-infra-\d{8}-\d{6}' completed successfully"
             $env:NEWSLETTER_ACS_ENDPOINT | Should -Be 'https://acs.reattached.net'
-            @(Get-StubScriptCalls $result.Sandbox) | Should -HaveCount 2
+            @(Get-StubScriptCalls $result.Sandbox) | Should -HaveCount 1
             Should -Invoke Get-AzDeployment -Times 2 -Exactly
         }
 

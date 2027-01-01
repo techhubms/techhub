@@ -26,15 +26,8 @@ function Get-AzDeployment { [CmdletBinding()] param($Name) }
 function Get-AzDeploymentOperation { [CmdletBinding()] param($DeploymentName) }
 function Get-AzResourceGroupDeploymentOperation { [CmdletBinding()] param($ResourceGroupName, $DeploymentName) }
 function Get-AzResource { [CmdletBinding()] param($ResourceGroupName, $ResourceType, $Name, $ResourceName) }
-function Remove-AzResource { [CmdletBinding()] param($ResourceId, [switch]$Force) }
 function New-AzRoleAssignment { [CmdletBinding()] param($ObjectId, $ObjectType, $RoleDefinitionId, $Scope) }
 function New-AzResourceGroupDeployment { [CmdletBinding()] param($ResourceGroupName, $TemplateFile, $location, $appServicePlanId, $certResourceName, $keyVaultResourceId, $keyVaultSecretName) }
-function Get-AzPostgreSqlFlexibleServerFirewallRule { [CmdletBinding()] param($ResourceGroupName, $ServerName, $Name) }
-function Remove-AzPostgreSqlFlexibleServerFirewallRule { [CmdletBinding()] param($ResourceGroupName, $ServerName, $Name) }
-function Get-AzNatGateway { [CmdletBinding()] param($ResourceGroupName, $Name) }
-function Remove-AzNatGateway { [CmdletBinding()] param($ResourceGroupName, $Name, [switch]$Force) }
-function Get-AzPublicIpAddress { [CmdletBinding()] param($ResourceGroupName, $Name) }
-function Remove-AzPublicIpAddress { [CmdletBinding()] param($ResourceGroupName, $Name, [switch]$Force) }
 
 function New-CliFake {
     # State object shared (by reference) between a test and the mocks it registers.

@@ -149,7 +149,7 @@ if (-not $ImageTag) {
 }
 
 if ($Mode -eq 'deploy') {
-    # The federation gate and identity cleanup use Azure CLI, which selects its subscription independently.
+    # The federation gate uses Azure CLI, which selects its subscription independently.
     $cliAccountJson = az account show -o json
     if ($LASTEXITCODE -ne 0) {
         Write-Fail "Not logged in to Azure CLI. Run 'az login' first."
@@ -326,12 +326,6 @@ if ($Mode -eq 'deploy') {
         $VerbosePreference = $savedVerbose
     }
     Write-Ok "App Service sites deployed successfully"
-    try {
-        & (Join-Path $PSScriptRoot 'Cleanup-IdentityResources.ps1') -Phase Applications -TenantId $context.Tenant.Id -SubscriptionId $context.Subscription.Id
-    } catch {
-        Write-Fail "Identity cleanup failed: $_"
-        exit 1
-    }
 }
 
 # ============================================================================

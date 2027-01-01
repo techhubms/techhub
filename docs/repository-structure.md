@@ -150,7 +150,6 @@ PowerShell automation scripts for development, deployment, and maintenance. All 
 - **`Deploy-Applications.ps1`** - Phase 2 App Service deployment (Bicep, fully standalone)
   - Requires `-ImageTag`; no infrastructure output dependencies
   - Modes: validate, whatif, deploy
-- **`Cleanup-IdentityResources.ps1`** - Checks identity references and federation before removing named obsolete resources and superseded role assignments
 - **`Deploy-Application.ps1`** - Fast image-only update via `az webapp config set`
   - Smoke tests and automatic rollback
   - Requires `-Tag`; used for code-only deploys (skips full Bicep evaluation)
@@ -160,7 +159,6 @@ PowerShell automation scripts for development, deployment, and maintenance. All 
 #### Identity, secrets, and certificates
 
 - **`Manage-EntraId.ps1`** - Creates the Entra ID app registration (localhost, production) and lets the production one trust the managed identity
-- **`Initialize-IdentityCutover.ps1`** - Safe-by-default Phase 1 preview and guarded identity bootstrap, with verified Web federation before publishing its GitHub release gate
 - **`Assign-AdminUsers.ps1`** - Assigns admin users to the Entra ID enterprise app
 - **`Setup-OidcAuthentication.ps1`** - Configures GitHub Actions OIDC federated credentials and repository variables
 - **`Sync-KeyVaultSecrets.ps1`** - Writes application secrets from environment variables to Key Vault

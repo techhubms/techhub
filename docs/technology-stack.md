@@ -60,6 +60,6 @@
 ## Scripting
 
 - PowerShell 7+ (cross-platform)
-- Az PowerShell modules where scripts need them (for example `Az.PostgreSql` in the CD pipeline)
+- Az PowerShell modules where scripts need them (for example `Az.Resources` for deployments)
 - Azure CLI for most infrastructure and deployment scripts
 - Content processing and roundup generation run as C# background services, not PowerShell
