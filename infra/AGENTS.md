@@ -39,6 +39,12 @@ The infrastructure is deployed in **two strictly separated phases**:
 - API app (Web App for Containers, VNet-integrated; not publicly accessible — access restrictions allow inbound calls only from the Web app's VNet integration subnet)
 - Web app (Web App for Containers, public-facing)
 
+The API retains `snet-app-service`; Web uses `snet-web`. Both run on the existing plan with
+two VNet integrations. App Service ingress uses access restrictions, not integration-subnet
+inbound NSGs. PostgreSQL's private-endpoint subnet enables NSG policies and allows TCP 5432
+only from the API subnet. Keep Key Vault service endpoints and firewall rules for both
+application subnets; only API needs the Cognitive Services service endpoint.
+
 **No infrastructure resources.** Phase 2 reads from Key Vault secrets created in Phase 1.
 
 **Runtime limits set by Phase 2** (both sites share one plan, so a runaway process takes the other down too):

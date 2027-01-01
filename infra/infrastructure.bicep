@@ -27,8 +27,11 @@ param vnetName string = 'vnet-techhub-prod'
 @description('VNet address space')
 param addressSpacePrefix string = '10.2.0.0/16'
 
-@description('App Service Regional VNet Integration subnet prefix')
+@description('API Regional VNet Integration subnet prefix (existing production subnet)')
 param appServiceSubnetPrefix string = '10.2.0.0/23'
+
+@description('Web Regional VNet Integration subnet prefix')
+param webSubnetPrefix string = '10.2.6.0/26'
 
 @description('Private endpoints subnet prefix')
 param privateEndpointsSubnetPrefix string = '10.2.2.0/27'
@@ -153,6 +156,7 @@ module network './modules/network.bicep' = {
     vnetName: vnetName
     addressSpacePrefix: addressSpacePrefix
     appServiceSubnetPrefix: appServiceSubnetPrefix
+    webSubnetPrefix: webSubnetPrefix
     privateEndpointsSubnetPrefix: privateEndpointsSubnetPrefix
     tags: prodTags
   }
@@ -184,7 +188,7 @@ module keyVault './modules/keyVault.bicep' = {
     vaultName: keyVaultName
     logAnalyticsWorkspaceId: monitoring.outputs.logAnalyticsWorkspaceId
     adminIpAddresses: adminIpList
-    allowedSubnetIds: [network.outputs.appServiceSubnetId]
+    allowedSubnetIds: [network.outputs.appServiceSubnetId, network.outputs.webSubnetId]
     tags: prodTags
   }
 }
