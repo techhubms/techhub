@@ -11,7 +11,7 @@ Describe "Deploy-Infrastructure" {
                     'infra/infrastructure.bicep'                       = '// bicep'
                     'infra/parameters/prod-infrastructure.bicepparam' = $paramsText
                 } }
-            $root = New-ScriptSandbox -Scripts @('Deploy-Infrastructure.ps1') -StubScripts @{ 'Sync-KeyVaultSecrets.ps1' = $SyncStub } -Files $files
+            $root = New-ScriptSandbox -Scripts @('Deploy-Infrastructure.ps1') -StubScripts @{ 'Sync-KeyVaultSecrets.ps1' = $SyncStub; 'Cleanup-IdentityResources.ps1' = (New-RecordingStubScript) } -Files $files
             $sandboxes.Add($root)
             $result = Invoke-ScriptUnderTest (Join-Path $root 'scripts/Deploy-Infrastructure.ps1') $Parameters
             $result | Add-Member -NotePropertyName Sandbox -NotePropertyValue $root -PassThru
@@ -35,15 +35,26 @@ Describe "Deploy-Infrastructure" {
             States        = [System.Collections.Generic.Queue[string]]::new()
             Removed       = [System.Collections.Generic.List[string]]::new()
             ValidationErrors = $null
+            ValidationAcsOptIn = $null
+            DeploymentAcsOptIn = $null
+            ValidationParamsFile = $null
+            ValidationParamsContent = $null
             DeployBehavior = { [pscustomobject]@{ Outputs = @{ acsEndpoint = [pscustomobject]@{ Value = 'https://acs.example.net' } } } }
         }
 
         Mock Start-Sleep { }
-        Mock Get-AzContext { [pscustomobject]@{ Subscription = [pscustomobject]@{ Name = 'Test Subscription' } } }
-        Mock Test-AzDeployment { $az.ValidationErrors }
+        Add-CliRule $cli 'az' '^az account show' '{"id":"subscription","tenantId":"tenant"}'
+        Mock Get-AzContext { [pscustomobject]@{ Subscription = [pscustomobject]@{ Name = 'Test Subscription'; Id = 'subscription' }; Tenant = [pscustomobject]@{ Id = 'tenant' } } }
+        Mock Test-AzDeployment {
+            $az.ValidationParamsFile = $TemplateParameterFile
+            $az.ValidationParamsContent = Get-Content $TemplateParameterFile -Raw
+            $az.ValidationAcsOptIn = $az.ValidationParamsContent -match '(?m)^param enableAcsEmailSenderRole = true\s*$'
+            $az.ValidationErrors
+        }
         Mock New-AzDeployment {
             $az.DeployParams = @{ Name = $Name; Location = $Location; TemplateFile = $TemplateFile; TemplateParameterFile = $TemplateParameterFile }
             if ($TemplateParameterFile -and (Test-Path $TemplateParameterFile)) { $az.ParamsFileAtDeploy = Get-Content $TemplateParameterFile -Raw }
+            $az.DeploymentAcsOptIn = $az.ParamsFileAtDeploy -match '(?m)^param enableAcsEmailSenderRole = true\s*$'
             if (-not $WhatIfPreference) { & $az.DeployBehavior }
         }
         Mock Get-AzResource {
@@ -102,6 +113,57 @@ Describe "Deploy-Infrastructure" {
             $result.ExitCode | Should -Be 1
             $result.Output | Should -Match 'Not logged in to Azure PowerShell'
             Should -Invoke Test-AzDeployment -Times 0 -Exactly
+        }
+
+        Context "ACS role opt-in" {
+            It "Uses Contributor by default and does not request the sender role" {
+                $result = Start-InfraDeploy @{ Mode = 'deploy' }
+                $result.ExitCode | Should -Be 0
+                $az.ValidationAcsOptIn | Should -BeFalse
+                $az.DeploymentAcsOptIn | Should -BeFalse
+                @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'EnableAcsEmailSenderRole' }) | Should -BeNullOrEmpty
+            }
+
+            It "Passes the explicit opt-in to validation, deployment and cleanup" {
+                $result = Start-InfraDeploy @{ Mode = 'deploy'; EnableAcsEmailSenderRole = $true }
+                $result.ExitCode | Should -Be 0
+                $az.ValidationAcsOptIn | Should -BeTrue
+                $az.DeploymentAcsOptIn | Should -BeTrue
+                @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'Cleanup-IdentityResources.*EnableAcsEmailSenderRole' }) | Should -HaveCount 1
+            }
+
+            It "Includes the opt-in in what-if without running cleanup" {
+                $result = Start-InfraDeploy @{ Mode = 'whatif'; EnableAcsEmailSenderRole = $true }
+                $result.ExitCode | Should -Be 0
+                $az.ValidationAcsOptIn | Should -BeTrue
+                $az.DeploymentAcsOptIn | Should -BeTrue
+                @(Get-StubScriptCalls $result.Sandbox) | Should -BeNullOrEmpty
+            }
+
+            It "Uses correctly rebased temporary parameters and leaves the original file unchanged" {
+                $result = Start-InfraDeploy @{ Mode = 'whatif'; EnableAcsEmailSenderRole = $true }
+
+                $result.ExitCode | Should -Be 0
+                $az.ValidationParamsContent | Should -Match "using '../infra/infrastructure.bicep'"
+                $az.ParamsFileAtDeploy | Should -Match '(?m)^param enableAcsEmailSenderRole = true\s*$'
+                $az.ValidationParamsFile | Should -BeLike "$($result.Sandbox)/.tmp/*"
+                Test-Path $az.ValidationParamsFile | Should -BeFalse
+                Test-Path $az.DeployParams.TemplateParameterFile | Should -BeFalse
+                (Get-Content (Join-Path $result.Sandbox 'infra/parameters/prod-infrastructure.bicepparam') -Raw).Trim() | Should -Be $paramsText.Trim()
+            }
+
+            It "Removes temporary parameter files when the Az validator throws" {
+                Mock Test-AzDeployment {
+                    $az.ValidationParamsFile = $TemplateParameterFile
+                    throw 'native validation failed'
+                }
+                $result = Start-InfraDeploy @{ Mode = 'validate'; EnableAcsEmailSenderRole = $true }
+
+                $result.Error.Exception.Message | Should -Match 'native validation failed'
+                $az.ValidationParamsFile | Should -BeLike "$($result.Sandbox)/.tmp/*"
+                Test-Path $az.ValidationParamsFile | Should -BeFalse
+                Should -Invoke New-AzDeployment -Times 0 -Exactly
+            }
         }
 
         It "Exits 1 when the Bicep template or parameter file is missing" {
@@ -172,6 +234,32 @@ Describe "Deploy-Infrastructure" {
         }
     }
 
+    Context "Azure CLI target" {
+        It "Deploys nothing when Azure CLI targets another <Field>" -ForEach @(
+            @{ Field = 'subscription'; Account = '{"id":"other","tenantId":"tenant"}' }
+            @{ Field = 'tenant'; Account = '{"id":"subscription","tenantId":"other"}' }
+        ) {
+            Add-CliRule $cli 'az' '^az account show' $Account -First
+
+            $result = Start-InfraDeploy @{ Mode = 'deploy' }
+
+            $result.ExitCode | Should -Be 1
+            $result.Output | Should -Match 'different tenant or subscription'
+            Should -Invoke New-AzDeployment -Times 0 -Exactly
+            Should -Invoke Remove-AzResource -Times 0 -Exactly
+            @(Get-StubScriptCalls $result.Sandbox) | Should -BeNullOrEmpty
+        }
+
+        It "Passes the deployed tenant and subscription to cleanup" {
+            $result = Start-InfraDeploy @{ Mode = 'deploy' }
+
+            # Splatted argument order is not deterministic.
+            $call = @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'Cleanup-IdentityResources' })
+            $call | Should -Match '-TenantId:? tenant\b'
+            $call | Should -Match '-SubscriptionId:? subscription\b'
+        }
+    }
+
     Context "Validate mode" {
         It "Validates the template and makes no changes" {
             $result = Start-InfraDeploy @{ Mode = 'validate' }
@@ -180,6 +268,7 @@ Describe "Deploy-Infrastructure" {
             Should -Invoke Test-AzDeployment -Times 1 -Exactly -ParameterFilter { $Location -eq 'swedencentral' -and $TemplateFile -like '*infra/infrastructure.bicep' }
             Should -Invoke New-AzDeployment -Times 0 -Exactly
             Should -Invoke Remove-AzResource -Times 0 -Exactly
+            @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'Cleanup-IdentityResources' }) | Should -BeNullOrEmpty
         }
 
         It "Exits 1 and prints each validation message when the template is invalid" {
@@ -203,6 +292,7 @@ Describe "Deploy-Infrastructure" {
             Should -Invoke New-AzDeployment -Times 1 -Exactly -ParameterFilter { $WhatIf }
             Should -Invoke Remove-AzResource -Times 0 -Exactly
             Should -Invoke Remove-AzNatGateway -Times 0 -Exactly
+            @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'Cleanup-IdentityResources' }) | Should -BeNullOrEmpty
             $result.Output | Should -Match 'What-If completed'
         }
 
@@ -276,8 +366,9 @@ Describe "Deploy-Infrastructure" {
 
             $result.ExitCode | Should -Be 0
             $env:NEWSLETTER_ACS_ENDPOINT | Should -Be 'https://acs.example.net'
-            @(Get-StubScriptCalls $result.Sandbox) | Should -HaveCount 1
+            @(Get-StubScriptCalls $result.Sandbox) | Should -HaveCount 2
             @(Get-StubScriptCalls $result.Sandbox)[0] | Should -Match '^Sync-KeyVaultSecrets.ps1'
+            @(Get-StubScriptCalls $result.Sandbox)[1] | Should -Match '^Cleanup-IdentityResources.ps1 .*-Phase:? Infrastructure'
         }
 
         It "Exits 1 when the secret sync fails" {
@@ -319,7 +410,7 @@ Describe "Deploy-Infrastructure" {
             $result.ExitCode | Should -Be 0
             $result.Output | Should -Match "Reattached — deployment 'techhub-prod-infra-\d{8}-\d{6}' completed successfully"
             $env:NEWSLETTER_ACS_ENDPOINT | Should -Be 'https://acs.reattached.net'
-            @(Get-StubScriptCalls $result.Sandbox) | Should -HaveCount 1
+            @(Get-StubScriptCalls $result.Sandbox) | Should -HaveCount 2
             Should -Invoke Get-AzDeployment -Times 2 -Exactly
         }
 
@@ -346,16 +437,16 @@ Describe "Deploy-Infrastructure" {
 
     Context "LinkEmailDomain and email domain handling" {
         It "Leaves the parameter file untouched by default" {
-            Start-InfraDeploy @{ Mode = 'deploy' } | Out-Null
+            $result = Start-InfraDeploy @{ Mode = 'deploy' }
 
-            $az.DeployParams.TemplateParameterFile | Should -Match 'prod-infrastructure\.bicepparam$'
+            (Get-Content (Join-Path $result.Sandbox 'infra/parameters/prod-infrastructure.bicepparam') -Raw).Trim() | Should -Be $paramsText.Trim()
             $az.ParamsFileAtDeploy | Should -Match 'param linkEmailDomain = false'
         }
 
         It "Deploys with an override file that links the domain when -LinkEmailDomain is set, then removes it" {
             $result = Start-InfraDeploy @{ Mode = 'deploy'; LinkEmailDomain = $true }
 
-            $az.DeployParams.TemplateParameterFile | Should -Match 'prod-infrastructure-override\.bicepparam$'
+            $az.DeployParams.TemplateParameterFile | Should -BeLike "$($result.Sandbox)/.tmp/*"
             $az.ParamsFileAtDeploy | Should -Match 'param linkEmailDomain = true'
             Test-Path (Join-Path $result.Sandbox 'infra/parameters/prod-infrastructure-override.bicepparam') | Should -BeFalse
         }

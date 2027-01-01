@@ -120,6 +120,11 @@ resource managedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-
   name: prodIdentityName
 }
 
+resource webIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' existing = {
+  scope: resourceGroup
+  name: 'id-techhub-web-prod'
+}
+
 resource appServicePlan 'Microsoft.Web/serverfarms@2023-12-01' existing = {
   scope: resourceGroup
   name: appServicePlanName
@@ -170,7 +175,7 @@ var keyVaultUri = 'https://${keyVaultName}${environment().suffixes.keyvaultDns}/
 // 100). The server's max_connections is high (859) but every connection is a backend process on a 2 GiB B1ms, and
 // the daily peak of active connections reached 209 with the default pool, so the cap keeps restart overlap
 // (2 x 15 = 30) and bursts from eating the server's memory.
-var dbConnectionString = 'Host=${postgresServer.properties.fullyQualifiedDomainName};Database=${postgresDatabase.name};Username=${prodIdentityName};SSL Mode=Require;Maximum Pool Size=15'
+var dbConnectionString = 'Host=${postgresServer.properties.fullyQualifiedDomainName};Database=${postgresDatabase.name};Username=${prodIdentityName};SSL Mode=VerifyFull;Maximum Pool Size=15'
 var allCustomDomains = [for entry in items(wildcardCertNames): '*.${entry.key}']
 // ============================================================================
 // Wildcard certificates
@@ -228,8 +233,8 @@ module webApp './modules/web.bicep' = {
     vnetIntegrationSubnetId: webSubnet.id
     githubRegistryUsername: githubRegistryUsername
     githubRegistryAuthUsername: githubRegistryAuthUsername
-    identityId: managedIdentity.id
-    identityClientId: managedIdentity.properties.clientId
+    identityId: webIdentity.id
+    identityClientId: webIdentity.properties.clientId
     imageTag: webImageTag
     apiBaseUrl: apiApp.outputs.fqdn
     appInsightsConnectionString: appInsights.properties.ConnectionString

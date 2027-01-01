@@ -108,14 +108,63 @@ Use `Assign-AdminUsers.ps1 -Environment <env>` to assign the admin users to the 
 
 ## Signing in without a client secret
 
-In production no client secret exists. When the Web app exchanges the authorization code for an access token, it proves its identity with a token of the managed identity `id-techhub-prod`, which the app registration trusts through the federated credential `techhub-web-managed-identity`. Nothing in this chain expires. An expired client secret used to break the login with a misleading `405`, because the error page cannot answer the POST from Entra ID.
+In production no client secret exists. The Web app proves its identity with the managed identity
+`id-techhub-web-prod`, trusted through the federated credential `techhub-web-identity-v2`.
+The previous `techhub-web-managed-identity` credential remains in place during the transition.
 
 ```powershell
-# Creates the trust, or repairs it after the managed identity was recreated. Changes nothing when it is already correct.
+# After the new Web identity exists, create or repair its trust.
 ./scripts/Manage-EntraId.ps1 -Environment production
 ```
 
-The trust must exist before the Web app is deployed with these settings. The deployment pipeline does not create it, because its service principal has no rights on app registrations.
+**Release prerequisite:** an operator must deploy Phase 1 to create the Web identity, run the
+command above with Graph permissions, verify its issuer, audience and subject, and set the GitHub
+repository variable `TECHHUB_WEB_FEDERATED_PRINCIPAL_ID` to that identity's principal ID before
+Phase 2. Local deployments set the environment variable of the same name. The Phase 2 script
+compares it with the current identity and fails closed on a missing or mismatched value. This gate
+does not verify Graph federation itself; Phase 1's separate preview-identity cleanup requires
+Graph application read access. Repeat this process
+if the identity is recreated. Remove the old trust only after verifying the new login and rollback
+plan; the script never removes it.
+
+### Guided identity cutover
+
+[Initialize-IdentityCutover.ps1](../scripts/Initialize-IdentityCutover.ps1) prepares the identity
+separation before the deployment PR is merged. Run it from that PR's checkout, with Azure CLI,
+Azure PowerShell and GitHub CLI authenticated. Both Azure contexts must match the repository's
+deployment tenant and subscription. The operator needs Phase 1 deployment/RBAC and Key Vault
+permissions, production app-registration management permission, and repository-variable write access.
+
+```powershell
+# Safe default: check prerequisites and preview Phase 1.
+./scripts/Initialize-IdentityCutover.ps1
+
+# Only after independently verifying both inventory prerequisites:
+./scripts/Initialize-IdentityCutover.ps1 -Mode deploy -ConfirmTenantInventory -ConfirmGraphApplicationRead
+```
+
+The confirmation switches attest the prerequisites in
+[Network Architecture](network-architecture.md#deploy-order): complete tenant subscription coverage,
+references outside Resource Graph, frozen preview identity attachments, and tenant-wide Graph
+application-read capability for the cleanup account. Visible subscriptions and a successful
+owned-only application listing cannot establish these facts. The script does not infer permissions
+from tokens or grant them. It prompts before production changes.
+
+The script reads existing admin-IP configuration from GitHub and the PostgreSQL admin password
+from Key Vault unless already supplied locally. It never prints the password and restores
+the process environment afterward. Deploy mode runs Phase 1 and its guarded cleanup, verifies that
+the preview identity is gone, repairs Web federation, and checks the configured app's exact issuer,
+subject and audience before publishing `TECHHUB_WEB_FEDERATED_PRINCIPAL_ID`. It does not deploy
+application sites, remove the previous trust, merge the PR, or persist cleanup attestations in CI.
+Phase 1 supplies the ACS opt-in through temporary Bicep parameter files, not dynamic PowerShell
+arguments. Validation, preview and deployment use the same opt-in value. Original parameter files
+remain unchanged and temporary files are removed even if an Azure command fails.
+If a stage fails, stop before merging and resolve the reported error. Phase 1 changes may already
+have applied; rerunning is supported.
+
+After a successful bootstrap, wait for PR CI, merge, and verify production CD and E2E tests before
+proceeding to network segmentation. The merge starts production CD automatically. CI does not need
+broad Graph permissions for preview cleanup once the preview identity is absent.
 
 When the login fails with an `AADSTS70021` or `AADSTS700213` error in the Web app's console logs, the trust does not match the managed identity. Run the script again.
 
@@ -136,7 +185,7 @@ The Bicep templates pass Azure AD configuration as App Service app settings:
 | `AzureAd__TenantId` | Plain app setting from `azureAdTenantId` in `infra/parameters/prod-applications.bicepparam` | Web + API |
 | `AzureAd__ClientId` | Plain app setting from `azureAdClientId` in `infra/parameters/prod-applications.bicepparam` | Web + API |
 | `AzureAd__ClientCredentials__0__SourceType` | `SignedAssertionFromManagedIdentity` | Web only |
-| `AzureAd__ClientCredentials__0__ManagedIdentityClientId` | Client ID of `id-techhub-prod`, read by `applications.bicep` | Web only |
+| `AzureAd__ClientCredentials__0__ManagedIdentityClientId` | Client ID of `id-techhub-web-prod`, read by `applications.bicep` | Web only |
 | `AzureAd__Scopes` | Plain app setting derived in `web.bicep` as `api://<client-id>/Admin.Access` | Web only |
 
 The tenant and client IDs are identifiers, not secrets, so they are committed in the parameter file. `readEnvironmentVariable()` in the parameter files is only used for the image tags and infrastructure inputs such as the PostgreSQL password and admin IPs.

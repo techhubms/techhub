@@ -11,7 +11,7 @@
     On first run (no existing app registration):
     1. Creates app registration with OIDC redirect URIs for the target environment
     2. Exposes an API scope (Admin.Access) on the app registration
-    3. Production: trusts the managed identity id-techhub-prod (federated credential), so there is no secret that can expire
+    3. Production: trusts the managed identity id-techhub-web-prod (federated credential), so there is no secret that can expire
     4. Creates a service principal (enterprise app) with "assignment required" enabled
     5. Assigns the current user to the enterprise app (localhost only)
 
@@ -393,9 +393,10 @@ if ($isNewApp) {
 # ============================================================================
 
 if ($isProduction) {
-    $identityName = 'id-techhub-prod'
+    $identityName = 'id-techhub-web-prod'
     $identityResourceGroup = 'rg-techhub-prod'
-    $trustName = 'techhub-web-managed-identity'
+    # Keep the previous credential until the Web identity switch has succeeded.
+    $trustName = 'techhub-web-identity-v2'
     $trustIssuer = "https://login.microsoftonline.com/$tenantId/v2.0"
     $trustAudience = 'api://AzureADTokenExchange'
 
