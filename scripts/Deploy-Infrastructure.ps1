@@ -18,6 +18,9 @@
 .PARAMETER Location
     Azure region for deployment metadata. Defaults to 'swedencentral'.
 
+.PARAMETER EnableAcsEmailSenderRole
+    Opt in to the experimental ACS sender role and removal of Contributor after verification.
+
 .EXAMPLE
     ./scripts/Deploy-Infrastructure.ps1 -Mode whatif
     Preview what changes would be made to production infrastructure.
@@ -40,7 +43,10 @@ param(
     [string]$Location = 'swedencentral',
 
     [Parameter(Mandatory = $false)]
-    [switch]$LinkEmailDomain
+    [switch]$LinkEmailDomain,
+
+    [Parameter(Mandatory = $false)]
+    [switch]$EnableAcsEmailSenderRole
 )
 
 $ErrorActionPreference = "Stop"
@@ -226,6 +232,7 @@ if ($Mode -in @('validate', 'whatif', 'deploy')) {
         -Location $Location `
         -TemplateFile $infraTemplateFile `
         -TemplateParameterFile $infraParamsFile `
+        -enableAcsEmailSenderRole $EnableAcsEmailSenderRole.IsPresent `
         -SkipTemplateParameterPrompt
     if ($validationErrors) {
         $validationErrors | ForEach-Object { Write-Fail $_.Message }
@@ -243,6 +250,7 @@ if ($Mode -eq 'whatif') {
             -Location $Location `
             -TemplateFile $infraTemplateFile `
             -TemplateParameterFile $infraParamsFile `
+            -enableAcsEmailSenderRole $EnableAcsEmailSenderRole.IsPresent `
             -SkipTemplateParameterPrompt `
             -WhatIf
     } catch {
@@ -332,6 +340,7 @@ if ($Mode -eq 'deploy') {
             Location = $Location
             TemplateFile = $infraTemplateFile
             TemplateParameterFile = $effectiveParamsFile
+            enableAcsEmailSenderRole = $EnableAcsEmailSenderRole.IsPresent
             SkipTemplateParameterPrompt = $true
         }
         New-AzDeployment @deployParams -OutVariable infraResult | Out-Null
@@ -456,7 +465,9 @@ if ($Mode -eq 'deploy') {
 
     Write-Step "Cleaning up obsolete identity resources"
     try {
-        & (Join-Path $PSScriptRoot 'Cleanup-IdentityResources.ps1') -Phase Infrastructure
+        $cleanupParams = @{ Phase = 'Infrastructure' }
+        if ($EnableAcsEmailSenderRole) { $cleanupParams.EnableAcsEmailSenderRole = $true }
+        & (Join-Path $PSScriptRoot 'Cleanup-IdentityResources.ps1') @cleanupParams
     } catch {
         Write-Fail "Identity cleanup failed: $_"
         exit 1

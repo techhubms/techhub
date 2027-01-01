@@ -12,8 +12,17 @@ Describe 'Cleanup-IdentityResources' {
     }
 
     BeforeEach {
+        $savedEnv = Save-EnvironmentVariable @('TECHHUB_PREVIEW_INVENTORY_CONFIRMED')
+        $env:TECHHUB_PREVIEW_INVENTORY_CONFIRMED = 'preview'
         $cli = New-CliFake
         Mock az { Invoke-CliFake -Fake $cli -Command 'az' -Arguments $args }
+        $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('{"roles":["Application.Read.All"]}')).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+        Add-CliRule $cli 'az' '^az account get-access-token' "header.$payload.signature"
+        Add-CliRule $cli 'az' '^az account show' '{"id":"subscription","tenantId":"tenant"}'
+        Add-CliRule $cli 'az' '^az account list' '[{"id":"subscription","tenantId":"tenant","state":"Enabled"}]'
+        Add-CliRule $cli 'az' '^az identity federated-credential list' '[]'
+        Add-CliRule $cli 'az' '^az rest --method post --url https://management\.azure\.com/providers/Microsoft\.ResourceGraph' '{"data":[],"resultTruncated":"false"}'
+        Add-CliRule $cli 'az' '^az rest --method get --url https://graph\.microsoft\.com/v1\.0/applications' '{"value":[]}'
         $identities = @(
             @{ name = 'id-techhub-prod'; principalId = 'api'; id = '/identity/api' }
             @{ name = 'id-techhub-web-prod'; principalId = 'web'; id = '/identity/web' }
@@ -24,10 +33,7 @@ Describe 'Cleanup-IdentityResources' {
         Add-CliRule $cli 'az' '^az network nsg list' '[{"name":"nsg-snet-private-endpoints","id":"/nsg/orphan","subnets":[],"networkInterfaces":[]},{"name":"nsg-techhub-api-egress","id":"/nsg/active","subnets":[],"networkInterfaces":[]}]'
         Add-CliRule $cli 'az' '^az resource list' (ConvertTo-Json -InputObject @(@{ name = 'acs-techhub-prod'; id = $acs }))
         Add-CliRule $cli 'az' '^az role definition list' '[{"name":"custom-role"}]'
-        $previewAssignments = @(
-            (New-TestAssignment '/assign/preview-vault' $vault $secretsRole)
-            (New-TestAssignment '/assign/other' '/other' $secretsRole)
-        )
+        $previewAssignments = @((New-TestAssignment '/assign/preview-vault' $vault $secretsRole))
         $apiAssignments = @(
             (New-TestAssignment '/assign/acs-new' $acs 'custom-role')
             (New-TestAssignment '/assign/acs-old' $acs $contributorRole)
@@ -45,8 +51,10 @@ Describe 'Cleanup-IdentityResources' {
         Add-CliRule $cli 'az' '^az role assignment list .*--assignee-object-id web' (ConvertTo-Json -InputObject $webAssignments)
     }
 
+    AfterEach { Restore-EnvironmentVariable $savedEnv }
+
     It 'Deletes only the named orphan, preview identity and its vault grant, and superseded ACS role' {
-        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure'; EnableAcsEmailSenderRole = $true }
         $result.Error | Should -BeNullOrEmpty
         @(Get-CliCalls $cli '^az role assignment delete') | Should -HaveCount 2
         @(Get-CliCalls $cli '^az role assignment delete --ids /assign/preview-vault') | Should -HaveCount 1
@@ -56,9 +64,91 @@ Describe 'Cleanup-IdentityResources' {
         @(Get-CliCalls $cli '^az .*delete.*(/assign/other|/nsg/active)') | Should -BeNullOrEmpty
     }
 
+    It 'Keeps Contributor by default without looking up the experimental role' {
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
+        $result.Error | Should -BeNullOrEmpty
+        @(Get-CliCalls $cli '^az role assignment delete --ids /assign/acs-old') | Should -BeNullOrEmpty
+        @(Get-CliCalls $cli '^az role definition list') | Should -BeNullOrEmpty
+    }
+
+    It 'Refuses to delete an identity referenced by an Azure resource' {
+        Add-CliRule $cli 'az' '^az rest --method post --url https://management\.azure\.com/providers/Microsoft\.ResourceGraph' '{"data":[{"id":"/active-resource"}],"resultTruncated":"false"}' -First
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
+        $result.Error | Should -Not -BeNullOrEmpty
+        @(Get-CliCalls $cli '^az (identity delete|role assignment delete)') | Should -BeNullOrEmpty
+    }
+
+    It 'Refuses to delete an identity with its own federated credentials' {
+        Add-CliRule $cli 'az' '^az identity federated-credential list' '[{"name":"active"}]' -First
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
+        $result.Error | Should -Not -BeNullOrEmpty
+        @(Get-CliCalls $cli '^az (identity delete|role assignment delete)') | Should -BeNullOrEmpty
+    }
+
+    It 'Refuses to delete an identity with other role assignments' {
+        $other = @(New-TestAssignment '/assign/other' '/other' $secretsRole)
+        Add-CliRule $cli 'az' '^az role assignment list .*--assignee-object-id preview' (ConvertTo-Json -InputObject $other) -First
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
+        $result.Error | Should -Not -BeNullOrEmpty
+        @(Get-CliCalls $cli '^az (identity delete|role assignment delete)') | Should -BeNullOrEmpty
+    }
+
+    It 'Refuses to delete an identity trusted by an app registration' {
+        Add-CliRule $cli 'az' '^az rest --method get --url https://graph\.microsoft\.com/v1\.0/applications/app1/federatedIdentityCredentials' '{"value":[{"subject":"preview"}]}' -First
+        Add-CliRule $cli 'az' '^az rest --method get --url https://graph\.microsoft\.com/v1\.0/applications\?' '{"value":[{"id":"app1"}]}' -First
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
+        $result.Error | Should -Not -BeNullOrEmpty
+        @(Get-CliCalls $cli '^az (identity delete|role assignment delete)') | Should -BeNullOrEmpty
+    }
+
+    It 'Checks later application pages for federation' {
+        Add-CliRule $cli 'az' '^az rest --method get --url https://graph\.microsoft\.com/v1\.0/applications\?\$select' '{"value":[],"@odata.nextLink":"https://graph.microsoft.com/v1.0/applications?$skiptoken=page2"}' -First
+        Add-CliRule $cli 'az' '^az rest --method get --url https://graph\.microsoft\.com/v1\.0/applications\?\$skiptoken' '{"value":[{"id":"app2"}]}' -First
+        Add-CliRule $cli 'az' '^az rest --method get --url https://graph\.microsoft\.com/v1\.0/applications/app2/federatedIdentityCredentials' '{"value":[{"subject":"preview"}]}' -First
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
+        $result.Error | Should -Not -BeNullOrEmpty
+        @(Get-CliCalls $cli '^az (identity delete|role assignment delete)') | Should -BeNullOrEmpty
+    }
+
+    It 'Fails closed without Graph application inventory permission' {
+        $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('{"roles":["User.Read.All"]}')).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+        Add-CliRule $cli 'az' '^az account get-access-token' "header.$payload.signature" -First
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
+        $result.Error | Should -Not -BeNullOrEmpty
+        @(Get-CliCalls $cli '^az (identity delete|role assignment delete)') | Should -BeNullOrEmpty
+    }
+
+    It 'Fails closed if role-assignment inventory cannot be read' {
+        Add-CliRule $cli 'az' '^az role assignment list --all --subscription' 'denied' -ExitCode 1 -First
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
+        $result.Error | Should -Not -BeNullOrEmpty
+        @(Get-CliCalls $cli '^az (identity delete|role assignment delete)') | Should -BeNullOrEmpty
+    }
+
+    It 'Fails closed when a visible tenant subscription is not enabled' {
+        Add-CliRule $cli 'az' '^az account list' '[{"id":"subscription","tenantId":"tenant","state":"Enabled"},{"id":"inactive","tenantId":"tenant","state":"Disabled"}]' -First
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
+        $result.Error | Should -Not -BeNullOrEmpty
+        @(Get-CliCalls $cli '^az (identity delete|role assignment delete)') | Should -BeNullOrEmpty
+    }
+
+    It 'Fails closed when Azure reference inventory fails' {
+        Add-CliRule $cli 'az' '^az rest --method post --url https://management\.azure\.com/providers/Microsoft\.ResourceGraph' 'denied' -ExitCode 1 -First
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
+        $result.Error | Should -Not -BeNullOrEmpty
+        @(Get-CliCalls $cli '^az (identity delete|role assignment delete)') | Should -BeNullOrEmpty
+    }
+
+    It 'Requires explicit tenant-wide inventory attestation for the current identity' {
+        $env:TECHHUB_PREVIEW_INVENTORY_CONFIRMED = 'other'
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
+        $result.Error | Should -Not -BeNullOrEmpty
+        @(Get-CliCalls $cli '^az (identity delete|role assignment delete)') | Should -BeNullOrEmpty
+    }
+
     It 'Keeps an NSG associated with a subnet' {
         Add-CliRule $cli 'az' '^az network nsg list' '[{"name":"nsg-snet-private-endpoints","id":"/nsg/orphan","subnets":[{"id":"/subnet"}],"networkInterfaces":[]}]' -First
-        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure'; EnableAcsEmailSenderRole = $true }
         $result.Error | Should -BeNullOrEmpty
         @(Get-CliCalls $cli '^az network nsg delete') | Should -BeNullOrEmpty
     }
@@ -81,7 +171,7 @@ Describe 'Cleanup-IdentityResources' {
 
     It 'Does not delete Contributor when the narrower assignment is missing' {
         Add-CliRule $cli 'az' '^az role assignment list .*--assignee-object-id api' (ConvertTo-Json -InputObject @((New-TestAssignment '/assign/acs-old' $acs $contributorRole))) -First
-        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure'; EnableAcsEmailSenderRole = $true }
         $result.Error | Should -Not -BeNullOrEmpty
         @(Get-CliCalls $cli '^az role assignment delete --ids /assign/acs-old') | Should -BeNullOrEmpty
     }

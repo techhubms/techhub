@@ -121,8 +121,9 @@ The previous `techhub-web-managed-identity` credential remains in place during t
 command above with Graph permissions, verify its issuer, audience and subject, and set the GitHub
 repository variable `TECHHUB_WEB_FEDERATED_PRINCIPAL_ID` to that identity's principal ID before
 Phase 2. Local deployments set the environment variable of the same name. The Phase 2 script
-compares it with the current identity and fails closed on a missing or mismatched value. The
-deployment service principal cannot manage or verify Graph federation itself. Repeat this process
+compares it with the current identity and fails closed on a missing or mismatched value. This gate
+does not verify Graph federation itself; Phase 1's separate preview-identity cleanup requires
+Graph application read access. Repeat this process
 if the identity is recreated. Remove the old trust only after verifying the new login and rollback
 plan; the script never removes it.
 

@@ -35,13 +35,16 @@ Describe "Deploy-Infrastructure" {
             States        = [System.Collections.Generic.Queue[string]]::new()
             Removed       = [System.Collections.Generic.List[string]]::new()
             ValidationErrors = $null
+            ValidationAcsOptIn = $null
+            DeploymentAcsOptIn = $null
             DeployBehavior = { [pscustomobject]@{ Outputs = @{ acsEndpoint = [pscustomobject]@{ Value = 'https://acs.example.net' } } } }
         }
 
         Mock Start-Sleep { }
         Mock Get-AzContext { [pscustomobject]@{ Subscription = [pscustomobject]@{ Name = 'Test Subscription' } } }
-        Mock Test-AzDeployment { $az.ValidationErrors }
+        Mock Test-AzDeployment { $az.ValidationAcsOptIn = $enableAcsEmailSenderRole; $az.ValidationErrors }
         Mock New-AzDeployment {
+            $az.DeploymentAcsOptIn = $enableAcsEmailSenderRole
             $az.DeployParams = @{ Name = $Name; Location = $Location; TemplateFile = $TemplateFile; TemplateParameterFile = $TemplateParameterFile }
             if ($TemplateParameterFile -and (Test-Path $TemplateParameterFile)) { $az.ParamsFileAtDeploy = Get-Content $TemplateParameterFile -Raw }
             if (-not $WhatIfPreference) { & $az.DeployBehavior }
@@ -102,6 +105,32 @@ Describe "Deploy-Infrastructure" {
             $result.ExitCode | Should -Be 1
             $result.Output | Should -Match 'Not logged in to Azure PowerShell'
             Should -Invoke Test-AzDeployment -Times 0 -Exactly
+        }
+
+        Context "ACS role opt-in" {
+            It "Uses Contributor by default and does not request the sender role" {
+                $result = Start-InfraDeploy @{ Mode = 'deploy' }
+                $result.ExitCode | Should -Be 0
+                $az.ValidationAcsOptIn | Should -BeFalse
+                $az.DeploymentAcsOptIn | Should -BeFalse
+                @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'EnableAcsEmailSenderRole' }) | Should -BeNullOrEmpty
+            }
+
+            It "Passes the explicit opt-in to validation, deployment and cleanup" {
+                $result = Start-InfraDeploy @{ Mode = 'deploy'; EnableAcsEmailSenderRole = $true }
+                $result.ExitCode | Should -Be 0
+                $az.ValidationAcsOptIn | Should -BeTrue
+                $az.DeploymentAcsOptIn | Should -BeTrue
+                @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'Cleanup-IdentityResources.*EnableAcsEmailSenderRole' }) | Should -HaveCount 1
+            }
+
+            It "Includes the opt-in in what-if without running cleanup" {
+                $result = Start-InfraDeploy @{ Mode = 'whatif'; EnableAcsEmailSenderRole = $true }
+                $result.ExitCode | Should -Be 0
+                $az.ValidationAcsOptIn | Should -BeTrue
+                $az.DeploymentAcsOptIn | Should -BeTrue
+                @(Get-StubScriptCalls $result.Sandbox) | Should -BeNullOrEmpty
+            }
         }
 
         It "Exits 1 when the Bicep template or parameter file is missing" {
@@ -280,7 +309,7 @@ Describe "Deploy-Infrastructure" {
             $env:NEWSLETTER_ACS_ENDPOINT | Should -Be 'https://acs.example.net'
             @(Get-StubScriptCalls $result.Sandbox) | Should -HaveCount 2
             @(Get-StubScriptCalls $result.Sandbox)[0] | Should -Match '^Sync-KeyVaultSecrets.ps1'
-            @(Get-StubScriptCalls $result.Sandbox)[1] | Should -Match '^Cleanup-IdentityResources.ps1 -Phase Infrastructure'
+            @(Get-StubScriptCalls $result.Sandbox)[1] | Should -Match '^Cleanup-IdentityResources.ps1 -Phase:? Infrastructure'
         }
 
         It "Exits 1 when the secret sync fails" {

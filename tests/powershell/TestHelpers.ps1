@@ -20,8 +20,8 @@ function file { }
 
 # Az PowerShell stubs (only the parameters the deployment scripts use) so the Az module is not required.
 function Get-AzContext { [CmdletBinding()] param() }
-function Test-AzDeployment { [CmdletBinding()] param($Location, $TemplateFile, $TemplateParameterFile, [switch]$SkipTemplateParameterPrompt) }
-function New-AzDeployment { [CmdletBinding(SupportsShouldProcess)] param($Name, $Location, $TemplateFile, $TemplateParameterFile, [switch]$SkipTemplateParameterPrompt) }
+function Test-AzDeployment { [CmdletBinding()] param($Location, $TemplateFile, $TemplateParameterFile, [switch]$SkipTemplateParameterPrompt, [bool]$enableAcsEmailSenderRole) }
+function New-AzDeployment { [CmdletBinding(SupportsShouldProcess)] param($Name, $Location, $TemplateFile, $TemplateParameterFile, [switch]$SkipTemplateParameterPrompt, [bool]$enableAcsEmailSenderRole) }
 function Get-AzDeployment { [CmdletBinding()] param($Name) }
 function Get-AzDeploymentOperation { [CmdletBinding()] param($DeploymentName) }
 function Get-AzResourceGroupDeploymentOperation { [CmdletBinding()] param($ResourceGroupName, $DeploymentName) }

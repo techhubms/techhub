@@ -26,7 +26,7 @@ The infrastructure is deployed in **two strictly separated phases**:
 
 **ACS configuration pattern (managed identity):**
 
-- Custom ACS email sender role assigned to the API managed identity in Phase 1; the deployment script removes the old ACS-scoped Contributor assignment after the replacement exists
+- ACS-scoped Contributor remains assigned to the API identity by default. The experimental custom sender role and removal of Contributor require explicit opt-in after independent EmailClient authorization verification; SMTP documentation is not proof of SDK permissions
 - Sender address stored in Key Vault secret `techhub-prod-acs-sender-address`, written directly by Bicep in Phase 1
 - Endpoint is a Phase 1 Bicep output (`acsEndpoint`). `Deploy-Infrastructure.ps1` exports it as `NEWSLETTER_ACS_ENDPOINT` and `Sync-KeyVaultSecrets.ps1` stores it in Key Vault secret `techhub-prod-newsletter-acs-endpoint`. Phase 2 only knows the secret name (`acsEndpointSecretName`)
 

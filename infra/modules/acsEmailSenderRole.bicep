@@ -7,6 +7,9 @@ param principalId string
 @description('Resource ID of the custom email sending role')
 param roleDefinitionId string
 
+@description('Stable role assignment key')
+param assignmentKey string = roleDefinitionId
+
 @description('Principal type: ServicePrincipal (managed identity) or User')
 @allowed(['ServicePrincipal', 'User', 'Group'])
 param principalType string = 'ServicePrincipal'
@@ -16,7 +19,7 @@ resource communicationService 'Microsoft.Communication/communicationServices@202
 }
 
 resource acsSenderRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(communicationService.id, principalId, roleDefinitionId)
+  name: guid(communicationService.id, principalId, assignmentKey)
   scope: communicationService
   properties: {
     roleDefinitionId: roleDefinitionId

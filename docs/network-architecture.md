@@ -189,15 +189,16 @@ outbound newsletter email delivery.
   4. Every PUT of the domain resets its verification to `NotStarted`, which breaks linking. When the
      domain already exists, `Deploy-Infrastructure.ps1` therefore sets `createEmailDomain = false` so
      later deployments leave it alone.
-- **Authentication**: RBAC — a custom `TechHub ACS Email Sender` role assigned to `id-techhub-prod`;
-  the API acquires the token via `DefaultAzureCredential`. Microsoft documents its Communication
-  Services read/write and Email Services write permissions for a custom email-sending role
-  ([reference](https://learn.microsoft.com/azure/communication-services/quickstarts/email/send-email-smtp/smtp-authentication#assign-a-role-to-the-microsoft-entra-application)).
-  It cannot list keys or delete the service, but Communication Services write still permits
-  management changes; it is not a data-plane-only role. Deployment removes the old ACS-scoped
-  Contributor assignment after the new assignment exists. Validate SDK email sending in an isolated
-  non-production ACS environment before release; the role documentation describes SMTP, not this
-  application's EmailClient. No ACS connection string or key is used.
+- **Authentication**: RBAC — the existing ACS-scoped `Contributor` role remains assigned to
+  `id-techhub-prod` by default; the API acquires its token via `DefaultAzureCredential`.
+  An experimental `TechHub ACS Email Sender` custom role and Contributor removal are available
+  only by explicitly opting in with `-EnableAcsEmailSenderRole` or setting the GitHub repository
+  variable `TECHHUB_ENABLE_ACS_EMAIL_SENDER_ROLE` to `true`. Microsoft documents its permissions
+  for [SMTP](https://learn.microsoft.com/azure/communication-services/quickstarts/email/send-email-smtp/smtp-authentication#assign-a-role-to-the-microsoft-entra-application),
+  **not** for this application's EmailClient. Do not opt in until EmailClient authorization is
+  established by an authoritative source and validated in an isolated non-production ACS
+  environment. Communication Services write still permits management changes. The default does
+  not remove Contributor or create the experimental role. No ACS connection string or key is used.
 - **Endpoint URL**: Stored in Key Vault as `techhub-prod-newsletter-acs-endpoint`. The URL is
   captured from the infrastructure Bicep output and synced to Key Vault by `Deploy-Infrastructure.ps1`
   via `Sync-KeyVaultSecrets.ps1` after every infrastructure deployment.
@@ -270,10 +271,22 @@ No shared or staging resource groups. Everything lives in `rg-techhub-prod`.
 The identity cutover also requires the operator federation step in
 [Admin Authentication](admin-authentication.md#signing-in-without-a-client-secret). Existing
 secrets must exist before Phase 1 can create their scoped assignments. The deployment principal
-needs permission to create the custom role definition as well as role assignments. Phase 1
-removes the named preview identity and its vault grant and deletes `nsg-snet-private-endpoints`
-only when it has no subnet or NIC associations. Cleanup errors fail the deployment and can be
-retried. PostgreSQL still uses the API identity as its Entra administrator and still permits
+needs permission to create role assignments and, only for the experimental ACS opt-in, the custom
+role definition. Before Phase 1 can remove the named preview identity, an operator must confirm
+that the deployment account can inventory **every subscription in the tenant**, independently
+check references not represented in Azure Resource Graph, freeze identity attachments during
+cleanup, and set `TECHHUB_PREVIEW_INVENTORY_CONFIRMED` to the preview identity's
+principal ID as a GitHub repository variable (or local environment variable). The account needs
+subscription-wide Azure Resource Graph and role-assignment read access, plus Microsoft Graph
+`Application.Read.All` or `Application.ReadWrite.All`. Cleanup inventories Azure resource
+references and role assignments across accessible subscriptions, the identity's own federated
+credentials, and app-registration federated credentials. It aborts on a reference, extra role,
+incomplete inventory, non-enabled visible subscription, missing permission or missing attestation;
+the attestation is necessary because Azure cannot reveal subscriptions invisible to the account
+or references outside Resource Graph. If the identity was already
+deleted outside this workflow, an operator must identify its orphaned vault assignment separately.
+Phase 1 deletes `nsg-snet-private-endpoints` only when it has no subnet or NIC associations.
+Cleanup errors fail the deployment and can be retried. PostgreSQL still uses the API identity as its Entra administrator and still permits
 password authentication for restore and emergency administration; its staged hardening is
 reserved for a separate PR.
 
