@@ -149,6 +149,19 @@ if (-not $ImageTag) {
 }
 
 if ($Mode -eq 'deploy') {
+    # The federation gate and identity cleanup use Azure CLI, which selects its subscription independently.
+    $cliAccountJson = az account show -o json
+    if ($LASTEXITCODE -ne 0) {
+        Write-Fail "Not logged in to Azure CLI. Run 'az login' first."
+        exit 1
+    }
+    $cliAccount = $cliAccountJson | ConvertFrom-Json
+    if ($cliAccount.id -ine $context.Subscription.Id -or $cliAccount.tenantId -ine $context.Tenant.Id) {
+        Write-Fail "Azure CLI and Azure PowerShell target a different tenant or subscription."
+        Write-Detail "Run: az account set --subscription $($context.Subscription.Id)"
+        exit 1
+    }
+
     # Graph permissions are intentionally not granted to the deployment principal. An operator
     # creates the federation first and records the verified identity's principal ID.
     $verifiedPrincipalId = $env:TECHHUB_WEB_FEDERATED_PRINCIPAL_ID
@@ -156,7 +169,7 @@ if ($Mode -eq 'deploy') {
         Write-Fail "Set TECHHUB_WEB_FEDERATED_PRINCIPAL_ID after configuring Web federation with Manage-EntraId.ps1."
         exit 1
     }
-    $webPrincipalId = az identity show --name id-techhub-web-prod --resource-group $resourceGroup --query principalId -o tsv
+    $webPrincipalId = az identity show --name id-techhub-web-prod --resource-group $resourceGroup --subscription $context.Subscription.Id --query principalId -o tsv
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($webPrincipalId) -or $webPrincipalId.Trim() -ine $verifiedPrincipalId.Trim()) {
         Write-Fail "Web identity does not match the operator-verified federation principal."
         exit 1
@@ -314,7 +327,7 @@ if ($Mode -eq 'deploy') {
     }
     Write-Ok "App Service sites deployed successfully"
     try {
-        & (Join-Path $PSScriptRoot 'Cleanup-IdentityResources.ps1') -Phase Applications
+        & (Join-Path $PSScriptRoot 'Cleanup-IdentityResources.ps1') -Phase Applications -TenantId $context.Tenant.Id -SubscriptionId $context.Subscription.Id
     } catch {
         Write-Fail "Identity cleanup failed: $_"
         exit 1

@@ -64,6 +64,24 @@ Describe 'Cleanup-IdentityResources' {
         @(Get-CliCalls $cli '^az .*delete.*(/assign/other|/nsg/active)') | Should -BeNullOrEmpty
     }
 
+    It 'Refuses to touch anything when Azure CLI targets another <Field> than was deployed' -TestCases @(
+        @{ Field = 'subscription'; Target = @{ TenantId = 'tenant'; SubscriptionId = 'other' } }
+        @{ Field = 'tenant'; Target = @{ TenantId = 'other'; SubscriptionId = 'subscription' } }
+    ) {
+        param($Field, $Target)
+        $result = Invoke-ScriptUnderTest $scriptPath (@{ Phase = 'Applications' } + $Target)
+        $result.Error.Exception.Message | Should -Match 'does not target the deployed'
+        @(Get-CliCalls $cli '^az (?!account show)') | Should -BeNullOrEmpty
+    }
+
+    It 'Scopes resource queries to the deployed subscription' {
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Applications'; TenantId = 'tenant'; SubscriptionId = 'subscription' }
+        $result.Error | Should -BeNullOrEmpty
+        $queries = @(Get-CliCalls $cli '^az (identity|keyvault|role assignment list)')
+        $queries | Should -Not -BeNullOrEmpty
+        $queries | Where-Object { $_ -notmatch '--subscription subscription' } | Should -BeNullOrEmpty
+    }
+
     It 'Keeps Contributor by default without looking up the experimental role' {
         $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
         $result.Error | Should -BeNullOrEmpty

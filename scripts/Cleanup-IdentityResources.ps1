@@ -7,6 +7,12 @@
     Applications removes the API's vault-wide grant after checking secret-scoped grants.
 .PARAMETER EnableAcsEmailSenderRole
     Opt in to removing ACS Contributor after the replacement assignment exists.
+.PARAMETER TenantId
+    Tenant that was deployed to. Cleanup refuses to run if Azure CLI targets another one.
+    Defaults to the Azure CLI tenant.
+.PARAMETER SubscriptionId
+    Subscription that was deployed to. Resource queries are scoped to it and cleanup refuses
+    to run if Azure CLI targets another one. Defaults to the Azure CLI subscription.
 #>
 param(
     [Parameter(Mandatory = $true)]
@@ -14,7 +20,13 @@ param(
     [string]$Phase,
 
     [Parameter(Mandatory = $false)]
-    [switch]$EnableAcsEmailSenderRole
+    [switch]$EnableAcsEmailSenderRole,
+
+    [Parameter(Mandatory = $false)]
+    [string]$TenantId,
+
+    [Parameter(Mandatory = $false)]
+    [string]$SubscriptionId
 )
 
 $ErrorActionPreference = 'Stop'
@@ -22,6 +34,10 @@ Set-StrictMode -Version Latest
 
 function Invoke-AzJson {
     param([string[]]$Arguments)
+    # account/rest calls are checked once up front; resource queries are scoped explicitly.
+    if ($Arguments[0] -notin @('account', 'rest') -and $Arguments -notcontains '--subscription') {
+        $Arguments += @('--subscription', $SubscriptionId)
+    }
     $result = az @Arguments -o json
     if ($LASTEXITCODE -ne 0) { throw "Azure CLI failed: az $($Arguments -join ' ')" }
     if ([string]::IsNullOrWhiteSpace(($result -join ''))) { throw 'Azure CLI returned empty JSON' }
@@ -118,6 +134,12 @@ function Assert-PreviewIdentityUnused {
 $group = 'rg-techhub-prod'
 $secretsRole = '4633458b-17de-408a-b874-0445c86b69e6'
 $contributorRole = 'b24988ac-6180-42a0-ab88-20f7382dd24c'
+$cliAccount = Invoke-AzJson @('account', 'show')
+if (-not $SubscriptionId) { $SubscriptionId = $cliAccount.id }
+if (-not $TenantId) { $TenantId = $cliAccount.tenantId }
+if ($cliAccount.id -ine $SubscriptionId -or $cliAccount.tenantId -ine $TenantId) {
+    throw "Azure CLI does not target the deployed tenant and subscription. Run 'az account set --subscription $SubscriptionId'."
+}
 $identities = @(Invoke-AzJson @('identity', 'list', '--resource-group', $group))
 $api = @($identities | Where-Object { $_.name -eq 'id-techhub-prod' })
 if ($api.Count -ne 1) { throw 'Expected exactly one API identity' }

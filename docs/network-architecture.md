@@ -298,7 +298,8 @@ the attestation is necessary because Azure cannot reveal subscriptions invisible
 or references outside Resource Graph. If the identity was already
 deleted outside this workflow, an operator must identify its orphaned vault assignment separately.
 Phase 1 deletes `nsg-snet-private-endpoints` only when it has no subnet or NIC associations.
-Cleanup errors fail the deployment and can be retried. PostgreSQL still uses the API identity as its Entra administrator and still permits
+Cleanup errors fail the deployment and can be retried. Deploy mode in both phases requires Azure CLI
+and Azure PowerShell to target the same tenant and subscription, and cleanup is scoped to that target. PostgreSQL still uses the API identity as its Entra administrator and still permits
 password authentication for restore and emergency administration; its staged hardening is
 reserved for a separate PR.
 

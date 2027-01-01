@@ -196,6 +196,22 @@ if (-not $context) {
 }
 Write-Ok "Azure PowerShell authenticated (subscription: $($context.Subscription.Name))"
 
+# Secret sync and identity cleanup use Azure CLI, which selects its subscription independently.
+if ($Mode -eq 'deploy') {
+    $cliAccountJson = az account show -o json
+    if ($LASTEXITCODE -ne 0) {
+        Write-Fail "Not logged in to Azure CLI. Run 'az login' first."
+        exit 1
+    }
+    $cliAccount = $cliAccountJson | ConvertFrom-Json
+    if ($cliAccount.id -ine $context.Subscription.Id -or $cliAccount.tenantId -ine $context.Tenant.Id) {
+        Write-Fail "Azure CLI and Azure PowerShell target a different tenant or subscription."
+        Write-Detail "Run: az account set --subscription $($context.Subscription.Id)"
+        exit 1
+    }
+    Write-Ok "Azure CLI targets the same subscription"
+}
+
 # Check template files exist
 foreach ($f in @($infraTemplateFile, $infraParamsFile)) {
     if (-not (Test-Path $f)) {
@@ -488,7 +504,7 @@ if ($Mode -eq 'deploy') {
 
     Write-Step "Cleaning up obsolete identity resources"
     try {
-        $cleanupParams = @{ Phase = 'Infrastructure' }
+        $cleanupParams = @{ Phase = 'Infrastructure'; TenantId = $context.Tenant.Id; SubscriptionId = $context.Subscription.Id }
         if ($EnableAcsEmailSenderRole) { $cleanupParams.EnableAcsEmailSenderRole = $true }
         & (Join-Path $PSScriptRoot 'Cleanup-IdentityResources.ps1') @cleanupParams
     } catch {

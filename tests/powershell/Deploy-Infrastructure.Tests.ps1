@@ -43,7 +43,8 @@ Describe "Deploy-Infrastructure" {
         }
 
         Mock Start-Sleep { }
-        Mock Get-AzContext { [pscustomobject]@{ Subscription = [pscustomobject]@{ Name = 'Test Subscription' } } }
+        Add-CliRule $cli 'az' '^az account show' '{"id":"subscription","tenantId":"tenant"}'
+        Mock Get-AzContext { [pscustomobject]@{ Subscription = [pscustomobject]@{ Name = 'Test Subscription'; Id = 'subscription' }; Tenant = [pscustomobject]@{ Id = 'tenant' } } }
         Mock Test-AzDeployment {
             $az.ValidationParamsFile = $TemplateParameterFile
             $az.ValidationParamsContent = Get-Content $TemplateParameterFile -Raw
@@ -230,6 +231,30 @@ Describe "Deploy-Infrastructure" {
             $result = Start-InfraDeploy @{ Mode = 'validate' }
 
             $result.Output | Should -Not -Match 'super-secret-value'
+        }
+    }
+
+    Context "Azure CLI target" {
+        It "Deploys nothing when Azure CLI targets another <Field>" -ForEach @(
+            @{ Field = 'subscription'; Account = '{"id":"other","tenantId":"tenant"}' }
+            @{ Field = 'tenant'; Account = '{"id":"subscription","tenantId":"other"}' }
+        ) {
+            Add-CliRule $cli 'az' '^az account show' $Account -First
+
+            $result = Start-InfraDeploy @{ Mode = 'deploy' }
+
+            $result.ExitCode | Should -Be 1
+            $result.Output | Should -Match 'different tenant or subscription'
+            Should -Invoke New-AzDeployment -Times 0 -Exactly
+            Should -Invoke Remove-AzResource -Times 0 -Exactly
+            @(Get-StubScriptCalls $result.Sandbox) | Should -BeNullOrEmpty
+        }
+
+        It "Passes the deployed tenant and subscription to cleanup" {
+            $result = Start-InfraDeploy @{ Mode = 'deploy' }
+
+            @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'Cleanup-IdentityResources' }) |
+                Should -Match '-TenantId:? tenant -SubscriptionId:? subscription|-SubscriptionId:? subscription.*-TenantId:? tenant'
         }
     }
 

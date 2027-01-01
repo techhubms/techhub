@@ -25,6 +25,7 @@ Describe "Deploy-Applications" {
         $env:TECHHUB_WEB_FEDERATED_PRINCIPAL_ID = 'verified-principal'
         $cli = New-CliFake
         Add-CliRule $cli 'az' '^az identity show' 'verified-principal'
+        Add-CliRule $cli 'az' '^az account show' '{"id":"subscription","tenantId":"tenant"}'
         Mock az { Invoke-CliFake -Fake $cli -Command 'az' -Arguments $args }
         $sandboxes = [System.Collections.Generic.List[string]]::new()
         $az = [pscustomobject]@{
@@ -39,7 +40,7 @@ Describe "Deploy-Applications" {
         }
 
         Mock Start-Sleep { }
-        Mock Get-AzContext { [pscustomobject]@{ Subscription = [pscustomobject]@{ Name = 'Test Subscription' } } }
+        Mock Get-AzContext { [pscustomobject]@{ Subscription = [pscustomobject]@{ Name = 'Test Subscription'; Id = 'subscription' }; Tenant = [pscustomobject]@{ Id = 'tenant' } } }
         Mock Test-AzDeployment { $az.ValidationErrors }
         Mock New-AzDeployment { $az.TagAtDeploy = $env:API_IMAGE_TAG }
         Mock Get-AzResource {
@@ -230,8 +231,23 @@ Describe "Deploy-Applications" {
             $result.Output | Should -Match 'All wildcard certificates present'
             @(Get-StubScriptCalls $result.Sandbox) | Should -Be @(
                 'site-deployment-complete'
-                'Cleanup-IdentityResources.ps1 -Phase Applications'
+                'Cleanup-IdentityResources.ps1 -Phase Applications -TenantId tenant -SubscriptionId subscription'
             )
+        }
+
+        It "Deploys nothing when Azure CLI targets another <Field>" -ForEach @(
+            @{ Field = 'subscription'; Account = '{"id":"other","tenantId":"tenant"}' }
+            @{ Field = 'tenant'; Account = '{"id":"subscription","tenantId":"other"}' }
+        ) {
+            Add-CliRule $cli 'az' '^az account show' $Account -First
+
+            $result = Start-AppsDeploy @{ Mode = 'deploy'; ImageTag = 't1' }
+
+            $result.ExitCode | Should -Be 1
+            $result.Output | Should -Match 'different tenant or subscription'
+            Should -Invoke New-AzDeployment -Times 0 -Exactly
+            @(Get-CliCalls $cli '^az identity show') | Should -BeNullOrEmpty
+            @(Get-StubScriptCalls $result.Sandbox) | Should -BeNullOrEmpty
         }
 
         It "Fails deployment when Applications cleanup throws" {
@@ -243,7 +259,7 @@ Describe "Deploy-Applications" {
             $result.Output | Should -Match 'Identity cleanup failed:.*cleanup denied'
             $result.Output | Should -Not -Match 'Application Deployment DEPLOY Complete'
             Should -Invoke New-AzDeployment -Times 1 -Exactly
-            @(Get-StubScriptCalls $result.Sandbox) | Should -Be @('Cleanup-IdentityResources.ps1 -Phase Applications')
+            @(Get-StubScriptCalls $result.Sandbox) | Should -Be @('Cleanup-IdentityResources.ps1 -Phase Applications -TenantId tenant -SubscriptionId subscription')
         }
 
         It "Exits 1 when the deployment fails" {
