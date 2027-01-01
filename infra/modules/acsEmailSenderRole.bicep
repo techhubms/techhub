@@ -37,7 +37,8 @@ resource emailSenderRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = 
 }
 
 resource emailSenderAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(communicationService.id, principalId, emailSenderRole.id)
+  // Seeded with the subscription-qualified role ID so an existing assignment keeps its name.
+  name: guid(communicationService.id, principalId, subscriptionResourceId('Microsoft.Authorization/roleDefinitions', emailSenderRole.name))
   scope: communicationService
   properties: {
     roleDefinitionId: emailSenderRole.id
