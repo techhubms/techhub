@@ -253,8 +253,10 @@ Describe "Deploy-Infrastructure" {
         It "Passes the deployed tenant and subscription to cleanup" {
             $result = Start-InfraDeploy @{ Mode = 'deploy' }
 
-            @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'Cleanup-IdentityResources' }) |
-                Should -Match '-TenantId:? tenant -SubscriptionId:? subscription|-SubscriptionId:? subscription.*-TenantId:? tenant'
+            # Splatted argument order is not deterministic.
+            $call = @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'Cleanup-IdentityResources' })
+            $call | Should -Match '-TenantId:? tenant\b'
+            $call | Should -Match '-SubscriptionId:? subscription\b'
         }
     }
 
