@@ -25,6 +25,12 @@
     Format: Host=<host>;Database=techhub;Username=<user>;Password=<pass>;SSL Mode=Require
     When omitted, the script attempts to read it from environment variables or Azure secrets.
 
+.PARAMETER ProductionEntraUser
+    Optional. PostgreSQL role mapped to your signed-in Azure CLI user or an Entra group.
+    Uses an Entra access token instead of fetching the administrator password from Key Vault.
+    Defaults to TECHHUB_PROD_DB_ENTRA_USER. Requires PostgreSQL client tools 17 or newer
+    and permission to dump the production database. Cannot be combined with a connection string.
+
 .PARAMETER TargetConnectionString
     Optional. Full PostgreSQL connection string for the target database.
     When omitted, defaults to the local Docker Compose connection string.
@@ -76,6 +82,10 @@ param(
 
     [Parameter(Mandatory = $false)]
     [string]$ProductionConnectionString,
+
+    [Parameter(Mandatory = $false)]
+    [ValidatePattern('^[^;=\r\n]+$')]
+    [string]$ProductionEntraUser,
 
     [Parameter(Mandatory = $false)]
     [string]$TargetConnectionString,
@@ -208,7 +218,14 @@ function Get-PgEnv {
         PGDATABASE = $Params['Database']
         PGUSER     = $Params['Username']
         PGPASSWORD = $Params['Password']
-        PGSSLMODE  = if ($Params.ContainsKey('SSL Mode')) { $Params['SSL Mode'].ToLower() -replace ' ', '' } else { 'prefer' }
+        PGSSLMODE  = if ($Params.ContainsKey('SSL Mode')) {
+            switch ($Params['SSL Mode'].ToLowerInvariant() -replace ' ', '') {
+                'verifyfull' { 'verify-full' }
+                'verifyca' { 'verify-ca' }
+                default { $_ }
+            }
+        } else { 'prefer' }
+        PGSSLROOTCERT = $Params['Root Certificate']
     }
 }
 
@@ -221,15 +238,9 @@ function Invoke-PgDump {
 
     Write-Detail "Running pg_dump..."
 
-    $env:PGHOST = $PgEnv.PGHOST
-    $env:PGPORT = $PgEnv.PGPORT
-    $env:PGDATABASE = $PgEnv.PGDATABASE
-    $env:PGUSER = $PgEnv.PGUSER
-    $env:PGPASSWORD = $PgEnv.PGPASSWORD
-    $env:PGSSLMODE = $PgEnv.PGSSLMODE
-
     $args = @(
         "--format=custom",
+        "--no-password",
         "--no-owner",
         "--no-acl",
         "--file=$OutputFile"
@@ -241,13 +252,23 @@ function Invoke-PgDump {
         }
     }
 
-    & pg_dump @args
+    $previousEnvironment = @{}
+    try {
+        foreach ($name in $PgEnv.Keys) {
+            $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+            [Environment]::SetEnvironmentVariable($name, $PgEnv[$name], 'Process')
+        }
+        & pg_dump @args
+        $dumpExitCode = $LASTEXITCODE
+    }
+    finally {
+        foreach ($name in $previousEnvironment.Keys) {
+            [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name], 'Process')
+        }
+    }
 
-    $env:PGPASSWORD = $null
-    $env:PGSSLMODE = $null
-
-    if ($LASTEXITCODE -ne 0) {
-        Write-Fail "pg_dump failed with exit code $LASTEXITCODE"
+    if ($dumpExitCode -ne 0) {
+        Write-Fail "pg_dump failed with exit code $dumpExitCode"
         exit 1
     }
 }
@@ -356,9 +377,37 @@ Write-Step "Resolving connection strings"
 
 # Production connection string — only needed when actually dumping
 if (-not $SkipDump) {
+    if ($ProductionEntraUser -and $ProductionConnectionString) {
+        throw "ProductionEntraUser cannot be combined with ProductionConnectionString."
+    }
     if (-not $ProductionConnectionString) {
         $ProductionConnectionString = $env:TECHHUB_PROD_DB_CONNECTION_STRING
     }
+    if (-not $ProductionConnectionString -and -not $ProductionEntraUser) {
+        $ProductionEntraUser = $env:TECHHUB_PROD_DB_ENTRA_USER
+    }
+    if ($ProductionEntraUser -and $ProductionConnectionString) {
+        throw "ProductionEntraUser cannot be combined with TECHHUB_PROD_DB_CONNECTION_STRING."
+    }
+}
+
+if (-not $SkipDump -and $ProductionEntraUser) {
+    if ([string]::IsNullOrWhiteSpace($ProductionEntraUser) -or $ProductionEntraUser -match '[;=\r\n]') {
+        throw "ProductionEntraUser must be a database role without connection-string separators."
+    }
+    $serverFqdn = az postgres flexible-server show `
+        --name $prodPostgresServer `
+        --resource-group $prodResourceGroup `
+        --query fullyQualifiedDomainName -o tsv
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($serverFqdn)) {
+        throw "Could not retrieve the production PostgreSQL FQDN. Ensure Azure CLI is logged in."
+    }
+    $accessToken = az account get-access-token --resource-type oss-rdbms --query accessToken -o tsv
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($accessToken)) {
+        throw "Could not acquire a PostgreSQL Entra access token. Ensure Azure CLI is logged in to the database tenant."
+    }
+    $ProductionConnectionString = "Host=$($serverFqdn.Trim());Database=techhub;Username=$($ProductionEntraUser.Trim());Password=$($accessToken.Trim());SSL Mode=VerifyFull;Root Certificate=system"
+    Write-Ok "Production connection configured for Entra authentication with verified TLS"
 }
 
 if (-not $SkipDump -and -not $ProductionConnectionString) {

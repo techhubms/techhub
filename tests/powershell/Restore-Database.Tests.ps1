@@ -124,6 +124,154 @@ Describe "Restore-Database" {
         }
     }
 
+    Context "Entra-authenticated production dumps" {
+        BeforeEach {
+            $sandbox = [System.IO.Path]::GetFullPath(
+                (Join-Path $PSScriptRoot "../../.tmp/restore-entra-$([guid]::NewGuid().ToString('N'))"))
+            New-Item -ItemType Directory -Path "$sandbox/scripts", "$sandbox/src", "$sandbox/.tmp" -Force | Out-Null
+            Copy-Item $scriptPath "$sandbox/scripts/Restore-Database.ps1"
+            $script:sandboxScript = Join-Path $sandbox "scripts/Restore-Database.ps1"
+            $cli = New-CliFake
+            $state = [pscustomobject]@{ DumpPath = "$sandbox/.tmp/dump.dump"; PgEnvironment = $null }
+            $script:savedEnv = Save-EnvironmentVariable -Name @(
+                'PGHOST', 'PGPORT', 'PGDATABASE', 'PGUSER', 'PGPASSWORD', 'PGSSLMODE', 'PGSSLROOTCERT',
+                'TECHHUB_PROD_DB_CONNECTION_STRING', 'TECHHUB_PROD_DB_ENTRA_USER')
+            $env:TECHHUB_PROD_DB_CONNECTION_STRING = $null
+            $env:TECHHUB_PROD_DB_ENTRA_USER = $null
+            Mock Get-Command {
+                if ($Name -in @('pg_dump', 'pg_restore')) {
+                    return [pscustomobject]@{ Source = "fake-$Name" }
+                }
+                & $realGetCommand @PesterBoundParameters
+            }
+            Mock az { Invoke-CliFake -Fake $cli -Command 'az' -Arguments $args }
+            Mock pg_dump {
+                $state.PgEnvironment = @{
+                    PGUSER = $env:PGUSER; PGPASSWORD = $env:PGPASSWORD
+                    PGSSLMODE = $env:PGSSLMODE; PGSSLROOTCERT = $env:PGSSLROOTCERT
+                }
+                Set-Content $state.DumpPath 'fake dump'
+                Invoke-CliFake -Fake $cli -Command 'pg_dump' -Arguments $args
+            }
+            Mock Invoke-RestMethod { '203.0.113.10' }
+            Mock Start-Sleep { }
+            Mock Read-Host { throw "Entra authentication must not prompt for a password" }
+            Add-CliRule $cli -Command 'az' -Match '^az postgres flexible-server show' -Output 'psql-techhub-prod.postgres.database.azure.com'
+            Add-CliRule $cli -Command 'az' -Match '^az account get-access-token' -Output 'test-access-token'
+        }
+
+        AfterEach {
+            Restore-EnvironmentVariable -Saved $savedEnv
+            Remove-Item -LiteralPath $sandbox -Recurse -Force
+        }
+
+        It "Uses an Entra token and verified TLS without accessing Key Vault" {
+            $env:PGPASSWORD = 'previous-password'
+            $env:PGSSLROOTCERT = 'previous-root'
+
+            $result = Invoke-ScriptUnderTest $sandboxScript @{
+                Target = 'disk'; ProductionEntraUser = 'database-operators'; OutputPath = $state.DumpPath
+            }
+
+            $result.Error | Should -BeNullOrEmpty
+            $result.ExitCode | Should -Be 0
+            $state.PgEnvironment.PGUSER | Should -Be 'database-operators'
+            $state.PgEnvironment.PGPASSWORD | Should -Be 'test-access-token'
+            $state.PgEnvironment.PGSSLMODE | Should -Be 'verify-full'
+            $state.PgEnvironment.PGSSLROOTCERT | Should -Be 'system'
+            $env:PGPASSWORD | Should -Be 'previous-password'
+            $env:PGSSLROOTCERT | Should -Be 'previous-root'
+            $result.Output | Should -Not -Match 'test-access-token'
+            @(Get-CliCalls $cli '^az account get-access-token') | Should -HaveCount 1
+            @(Get-CliCalls $cli '^az account get-access-token')[0] | Should -Match '--resource-type oss-rdbms'
+            @(Get-CliCalls $cli '^pg_dump')[0] | Should -Match '--no-password'
+            @(Get-CliCalls $cli '^az keyvault') | Should -BeNullOrEmpty
+            @(Get-CliCalls $cli '^az postgres flexible-server firewall-rule delete') | Should -HaveCount 1
+        }
+
+        It "Supports the configured Entra database role from the environment" {
+            $env:TECHHUB_PROD_DB_ENTRA_USER = 'database-operators'
+
+            $result = Invoke-ScriptUnderTest $sandboxScript @{ Target = 'disk'; OutputPath = $state.DumpPath }
+
+            $result.Error | Should -BeNullOrEmpty
+            $result.ExitCode | Should -Be 0
+            $state.PgEnvironment.PGUSER | Should -Be 'database-operators'
+            @(Get-CliCalls $cli '^az keyvault') | Should -BeNullOrEmpty
+        }
+
+        It "Fails when token acquisition fails, without falling back to a password" {
+            $cli.Rules.Clear()
+            Add-CliRule $cli -Command 'az' -Match '^az postgres flexible-server show' -Output 'psql-techhub-prod.postgres.database.azure.com'
+            Add-CliRule $cli -Command 'az' -Match '^az account get-access-token' -ExitCode 1
+
+            $result = Invoke-ScriptUnderTest $sandboxScript @{
+                Target = 'disk'; ProductionEntraUser = 'database-operators'; OutputPath = $state.DumpPath
+            }
+
+            $result.Error.Exception.Message | Should -Match 'Could not acquire a PostgreSQL Entra access token'
+            @(Get-CliCalls $cli '^(pg_dump|az keyvault|az postgres flexible-server firewall-rule)') | Should -BeNullOrEmpty
+        }
+
+        It "Rejects a role containing connection-string separators" {
+            $result = Invoke-ScriptUnderTest $sandboxScript @{
+                Target = 'disk'; ProductionEntraUser = 'operators;SSL Mode=Disable'; OutputPath = $state.DumpPath
+            }
+
+            $result.Error | Should -Not -BeNullOrEmpty
+            @(Get-CliCalls $cli '^(az|pg_dump)') | Should -BeNullOrEmpty
+        }
+
+        It "Fails on empty <Kind> without starting a dump" -ForEach @(
+            @{ Kind = 'server hostname'; Failure = '^az postgres flexible-server show'; Message = 'Could not retrieve' }
+            @{ Kind = 'access token'; Failure = '^az account get-access-token'; Message = 'Could not acquire' }
+        ) {
+            $cli.Rules.Clear()
+            if ($Kind -eq 'access token') {
+                Add-CliRule $cli -Command 'az' -Match '^az postgres flexible-server show' -Output 'psql-techhub-prod.postgres.database.azure.com'
+            }
+            Add-CliRule $cli -Command 'az' -Match $Failure -Output ''
+
+            $result = Invoke-ScriptUnderTest $sandboxScript @{
+                Target = 'disk'; ProductionEntraUser = 'database-operators'; OutputPath = $state.DumpPath
+            }
+
+            $result.Error.Exception.Message | Should -Match $Message
+            @(Get-CliCalls $cli '^(pg_dump|az keyvault|az postgres flexible-server firewall-rule)') | Should -BeNullOrEmpty
+        }
+
+        It "Fails explicitly and removes the temporary firewall rule on a native dump failure" {
+            $env:PGPASSWORD = 'previous-password'
+            Add-CliRule $cli -Command 'pg_dump' -Match '^pg_dump' -ExitCode 1
+
+            $result = Invoke-ScriptUnderTest $sandboxScript @{
+                Target = 'disk'; ProductionEntraUser = 'database-operators'; OutputPath = $state.DumpPath
+            }
+
+            $result.ExitCode | Should -Be 1
+            $result.Output | Should -Match 'pg_dump failed with exit code 1'
+            $env:PGPASSWORD | Should -Be 'previous-password'
+            @(Get-CliCalls $cli '^az postgres flexible-server firewall-rule delete') | Should -HaveCount 1
+        }
+
+        It "Restores credential and TLS environment variables if pg_dump throws" {
+            $env:PGPASSWORD = 'previous-password'
+            $env:PGSSLMODE = 'previous-mode'
+            $env:PGSSLROOTCERT = 'previous-root'
+            Mock pg_dump { throw 'dump failed' }
+
+            $result = Invoke-ScriptUnderTest $sandboxScript @{
+                Target = 'disk'; ProductionEntraUser = 'database-operators'; OutputPath = $state.DumpPath
+            }
+
+            $result.Error.Exception.Message | Should -Match 'dump failed'
+            $env:PGPASSWORD | Should -Be 'previous-password'
+            $env:PGSSLMODE | Should -Be 'previous-mode'
+            $env:PGSSLROOTCERT | Should -Be 'previous-root'
+            @(Get-CliCalls $cli '^az postgres flexible-server firewall-rule delete') | Should -HaveCount 1
+        }
+    }
+
     Context "Reusing existing dumps" {
         BeforeEach {
             $sandbox = [System.IO.Path]::GetFullPath(
