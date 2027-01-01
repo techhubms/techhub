@@ -182,8 +182,9 @@ Describe "Manage-EntraId" {
 
             $result.Error | Should -BeNullOrEmpty
             $result.ExitCode | Should -Be 0
-            @(Get-CliCalls $cli '^az identity show --name id-techhub-prod --resource-group rg-techhub-prod') | Should -HaveCount 1
+            @(Get-CliCalls $cli '^az identity show --name id-techhub-web-prod --resource-group rg-techhub-prod') | Should -HaveCount 1
             @(Get-CliCalls $cli '^az ad app federated-credential create --id client-123') | Should -HaveCount 1
+            $capturedParameters.Json.name | Should -Be 'techhub-web-identity-v2'
             $capturedParameters.Json.issuer | Should -Be 'https://login.microsoftonline.com/tenant-123/v2.0'
             $capturedParameters.Json.subject | Should -Be 'principal-123'
             $capturedParameters.Json.audiences | Should -Be @('api://AzureADTokenExchange')
@@ -192,7 +193,7 @@ Describe "Manage-EntraId" {
         }
 
         It "Changes nothing when the identity is already trusted" {
-            Add-CliRule $cli 'az' '^az ad app federated-credential list' '[{"name":"techhub-web-managed-identity","issuer":"https://login.microsoftonline.com/tenant-123/v2.0","subject":"principal-123","audiences":["api://AzureADTokenExchange"]}]' -First
+            Add-CliRule $cli 'az' '^az ad app federated-credential list' '[{"name":"techhub-web-identity-v2","issuer":"https://login.microsoftonline.com/tenant-123/v2.0","subject":"principal-123","audiences":["api://AzureADTokenExchange"]}]' -First
 
             $result = Invoke-ScriptUnderTest $scriptPath @{ Environment = 'production' }
 
@@ -200,17 +201,25 @@ Describe "Manage-EntraId" {
             @(Get-CliCalls $cli '^az ad app federated-credential (create|update)') | Should -BeNullOrEmpty
         }
 
+        It "Preserves the old trust while creating the new trust" {
+            Add-CliRule $cli 'az' '^az ad app federated-credential list' '[{"name":"techhub-web-managed-identity","issuer":"https://login.microsoftonline.com/tenant-123/v2.0","subject":"old-principal","audiences":["api://AzureADTokenExchange"]}]' -First
+            $result = Invoke-ScriptUnderTest $scriptPath @{ Environment = 'production' }
+            $result.ExitCode | Should -Be 0
+            @(Get-CliCalls $cli '^az ad app federated-credential create') | Should -HaveCount 1
+            @(Get-CliCalls $cli '^az ad app federated-credential (update|delete)') | Should -BeNullOrEmpty
+        }
+
         It "Updates the trust when its <Field> is wrong" -ForEach @(
-            @{ Field = 'subject'; Trust = '{"name":"techhub-web-managed-identity","issuer":"https://login.microsoftonline.com/tenant-123/v2.0","subject":"old-principal","audiences":["api://AzureADTokenExchange"]}' }
-            @{ Field = 'issuer'; Trust = '{"name":"techhub-web-managed-identity","issuer":"https://login.microsoftonline.com/other/v2.0","subject":"principal-123","audiences":["api://AzureADTokenExchange"]}' }
-            @{ Field = 'audience'; Trust = '{"name":"techhub-web-managed-identity","issuer":"https://login.microsoftonline.com/tenant-123/v2.0","subject":"principal-123","audiences":["api://other"]}' }
+            @{ Field = 'subject'; Trust = '{"name":"techhub-web-identity-v2","issuer":"https://login.microsoftonline.com/tenant-123/v2.0","subject":"old-principal","audiences":["api://AzureADTokenExchange"]}' }
+            @{ Field = 'issuer'; Trust = '{"name":"techhub-web-identity-v2","issuer":"https://login.microsoftonline.com/other/v2.0","subject":"principal-123","audiences":["api://AzureADTokenExchange"]}' }
+            @{ Field = 'audience'; Trust = '{"name":"techhub-web-identity-v2","issuer":"https://login.microsoftonline.com/tenant-123/v2.0","subject":"principal-123","audiences":["api://other"]}' }
         ) {
             Add-CliRule $cli 'az' '^az ad app federated-credential list' "[$Trust]" -First
 
             $result = Invoke-ScriptUnderTest $scriptPath @{ Environment = 'production' }
 
             $result.ExitCode | Should -Be 0
-            @(Get-CliCalls $cli '^az ad app federated-credential update --id client-123 --federated-credential-id techhub-web-managed-identity') | Should -HaveCount 1
+            @(Get-CliCalls $cli '^az ad app federated-credential update --id client-123 --federated-credential-id techhub-web-identity-v2') | Should -HaveCount 1
             $capturedParameters.Json.issuer | Should -Be 'https://login.microsoftonline.com/tenant-123/v2.0'
             $capturedParameters.Json.subject | Should -Be 'principal-123'
             $capturedParameters.Json.audiences | Should -Be @('api://AzureADTokenExchange')
@@ -226,7 +235,7 @@ Describe "Manage-EntraId" {
         }
 
         It "Exits 1 when <Step> fails" -ForEach @(
-            @{ Step = 'the identity lookup'; Match = '^az identity show'; Message = "Could not find managed identity 'id-techhub-prod'" }
+            @{ Step = 'the identity lookup'; Match = '^az identity show'; Message = "Could not find managed identity 'id-techhub-web-prod'" }
             @{ Step = 'listing the trust'; Match = '^az ad app federated-credential list'; Message = 'Failed to list federated credentials' }
             @{ Step = 'creating the trust'; Match = '^az ad app federated-credential create'; Message = 'Failed to save federated credential' }
         ) {

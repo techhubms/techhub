@@ -18,6 +18,7 @@ Every script in `scripts/` has a test file named after it (`TechHubRunner.psm1` 
 | `Deploy-Infrastructure.Tests.ps1` | `Deploy-Infrastructure.ps1` |
 | `Fetch-VideoTranscripts.Tests.ps1` | `Fetch-VideoTranscripts.ps1` |
 | `Generate-DevCertificate.Tests.ps1` | `Generate-DevCertificate.ps1` |
+| `Initialize-IdentityCutover.Tests.ps1` | `Initialize-IdentityCutover.ps1` |
 | `Invoke-Sql.Tests.ps1` | `Invoke-Sql.ps1` |
 | `Manage-EntraId.Tests.ps1` | `Manage-EntraId.ps1` |
 | `Normalize-Images.Tests.ps1` | `Normalize-Images.ps1` |

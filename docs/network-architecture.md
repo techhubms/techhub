@@ -123,8 +123,11 @@ Security:
   `Renew-WildcardCertificates.ps1` also adds and removes a temporary IP rule for the machine it runs on.
 - **Service endpoint**: `Microsoft.KeyVault` on `snet-app-service`. See
   [Service Endpoints Instead of Private Endpoints](#service-endpoints-instead-of-private-endpoints)
-- **Authorization**: RBAC (Key Vault Administrator role for admins; Key Vault Secrets User for
-  the managed identity used by App Service sites)
+- **Authorization**: RBAC (Key Vault Administrator role for admins; secret-scoped Key Vault Secrets
+  User grants for each App Service identity). Web reads only the registry and E2E bypass secrets;
+  API reads the registry and three newsletter secrets. Neither receives the PostgreSQL admin password
+  or wildcard certificates. The old API vault-wide grant is removed only after both sites have
+  deployed and all six scoped grants are present.
 
 > **Note:** PostgreSQL connection strings and AI Foundry API keys are no longer stored in Key
 > Vault. The application uses managed identity token auth for both services (see below).
@@ -186,8 +189,16 @@ outbound newsletter email delivery.
   4. Every PUT of the domain resets its verification to `NotStarted`, which breaks linking. When the
      domain already exists, `Deploy-Infrastructure.ps1` therefore sets `createEmailDomain = false` so
      later deployments leave it alone.
-- **Authentication**: RBAC — `ACS Data Contributor` role assigned to `id-techhub-prod`;
-  the API acquires the token via `DefaultAzureCredential`. No ACS connection string or key is used.
+- **Authentication**: RBAC — the existing ACS-scoped `Contributor` role remains assigned to
+  `id-techhub-prod` by default; the API acquires its token via `DefaultAzureCredential`.
+  An experimental `TechHub ACS Email Sender` custom role and Contributor removal are available
+  only by explicitly opting in with `-EnableAcsEmailSenderRole` or setting the GitHub repository
+  variable `TECHHUB_ENABLE_ACS_EMAIL_SENDER_ROLE` to `true`. Microsoft documents its permissions
+  for [SMTP](https://learn.microsoft.com/azure/communication-services/quickstarts/email/send-email-smtp/smtp-authentication#assign-a-role-to-the-microsoft-entra-application),
+  **not** for this application's EmailClient. Do not opt in until EmailClient authorization is
+  established by an authoritative source and validated in an isolated non-production ACS
+  environment. Communication Services write still permits management changes. The default does
+  not remove Contributor or create the experimental role. No ACS connection string or key is used.
 - **Endpoint URL**: Stored in Key Vault as `techhub-prod-newsletter-acs-endpoint`. The URL is
   captured from the infrastructure Bicep output and synced to Key Vault by `Deploy-Infrastructure.ps1`
   via `Sync-KeyVaultSecrets.ps1` after every infrastructure deployment.
@@ -256,6 +267,41 @@ PostgreSQL.
    sites with custom domains bound to the wildcard certificates. Standalone, it reads secrets from Key Vault.
 3. **Wildcard certificates** (`wildcardCert.bicep`): deployed standalone by `Renew-WildcardCertificates.ps1`.
 No shared or staging resource groups. Everything lives in `rg-techhub-prod`.
+
+The identity cutover also requires the operator federation step in
+[Admin Authentication](admin-authentication.md#signing-in-without-a-client-secret).
+The [guided bootstrap](admin-authentication.md#guided-identity-cutover) combines Phase 1,
+guarded preview cleanup and verified federation publication without granting CI Graph permissions.
+Its default mode previews Phase 1 only. Existing
+secrets must exist before Phase 1 can create their scoped assignments. The deployment principal
+needs permission to create role assignments and, only for the experimental ACS opt-in, the custom
+role definition. Before Phase 1 can remove the named preview identity, an operator must confirm
+that the deployment account can inventory **every subscription in the tenant**, independently
+check references not represented in Azure Resource Graph, freeze identity attachments during
+cleanup, and set `TECHHUB_PREVIEW_INVENTORY_CONFIRMED` to the preview identity's
+principal ID as a GitHub repository variable (or local environment variable). The account needs
+subscription-wide Azure Resource Graph and role-assignment read access, plus Microsoft Graph
+`Application.Read.All` or `Application.ReadWrite.All`. After verifying that the account running
+cleanup has this tenant-wide permission, also set `TECHHUB_GRAPH_APPLICATION_INVENTORY_CONFIRMED`
+to the preview principal ID as a GitHub repository variable (or local environment variable).
+`Application.ReadWrite.OwnedBy` and an empty owned-only application list do not establish complete
+inventory permission. Graph access tokens are treated as opaque, so permission is explicitly
+attested rather than inferred from token contents. Attestation does not bypass Graph errors
+or the paginated application and federation inventory. Prefer one-time cleanup by an authorized
+operator over granting CI permanent broad Graph permissions. This attestation is unnecessary
+once the preview identity is absent. Cleanup inventories Azure resource
+references by complete ARM resource ID and principal ID (not identity-name prefixes), plus role assignments across accessible
+subscriptions, including grants inherited from management groups. It also checks the identity's
+own federated credentials and app-registration federated credentials. It aborts on a reference, extra role,
+incomplete inventory, non-enabled visible subscription, missing permission or missing attestation;
+the attestation is necessary because Azure cannot reveal subscriptions invisible to the account
+or references outside Resource Graph. If the identity was already
+deleted outside this workflow, an operator must identify its orphaned vault assignment separately.
+Phase 1 deletes `nsg-snet-private-endpoints` only when it has no subnet or NIC associations.
+Cleanup errors fail the deployment and can be retried. Deploy mode in both phases requires Azure CLI
+and Azure PowerShell to target the same tenant and subscription, and cleanup is scoped to that target. PostgreSQL still uses the API identity as its Entra administrator and still permits
+password authentication for restore and emergency administration; its staged hardening is
+reserved for a separate PR.
 
 ## Implementation Reference
 
