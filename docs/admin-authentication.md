@@ -156,6 +156,9 @@ the process environment afterward. Deploy mode runs Phase 1 and its guarded clea
 the preview identity is gone, repairs Web federation, and checks the configured app's exact issuer,
 subject and audience before publishing `TECHHUB_WEB_FEDERATED_PRINCIPAL_ID`. It does not deploy
 application sites, remove the previous trust, merge the PR, or persist cleanup attestations in CI.
+Phase 1 supplies the ACS opt-in through temporary Bicep parameter files, not dynamic PowerShell
+arguments. Validation, preview and deployment use the same opt-in value. Original parameter files
+remain unchanged and temporary files are removed even if an Azure command fails.
 If a stage fails, stop before merging and resolve the reported error. Phase 1 changes may already
 have applied; rerunning is supported.
 

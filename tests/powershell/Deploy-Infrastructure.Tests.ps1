@@ -37,16 +37,23 @@ Describe "Deploy-Infrastructure" {
             ValidationErrors = $null
             ValidationAcsOptIn = $null
             DeploymentAcsOptIn = $null
+            ValidationParamsFile = $null
+            ValidationParamsContent = $null
             DeployBehavior = { [pscustomobject]@{ Outputs = @{ acsEndpoint = [pscustomobject]@{ Value = 'https://acs.example.net' } } } }
         }
 
         Mock Start-Sleep { }
         Mock Get-AzContext { [pscustomobject]@{ Subscription = [pscustomobject]@{ Name = 'Test Subscription' } } }
-        Mock Test-AzDeployment { $az.ValidationAcsOptIn = $enableAcsEmailSenderRole; $az.ValidationErrors }
+        Mock Test-AzDeployment {
+            $az.ValidationParamsFile = $TemplateParameterFile
+            $az.ValidationParamsContent = Get-Content $TemplateParameterFile -Raw
+            $az.ValidationAcsOptIn = $az.ValidationParamsContent -match '(?m)^param enableAcsEmailSenderRole = true\s*$'
+            $az.ValidationErrors
+        }
         Mock New-AzDeployment {
-            $az.DeploymentAcsOptIn = $enableAcsEmailSenderRole
             $az.DeployParams = @{ Name = $Name; Location = $Location; TemplateFile = $TemplateFile; TemplateParameterFile = $TemplateParameterFile }
             if ($TemplateParameterFile -and (Test-Path $TemplateParameterFile)) { $az.ParamsFileAtDeploy = Get-Content $TemplateParameterFile -Raw }
+            $az.DeploymentAcsOptIn = $az.ParamsFileAtDeploy -match '(?m)^param enableAcsEmailSenderRole = true\s*$'
             if (-not $WhatIfPreference) { & $az.DeployBehavior }
         }
         Mock Get-AzResource {
@@ -130,6 +137,31 @@ Describe "Deploy-Infrastructure" {
                 $az.ValidationAcsOptIn | Should -BeTrue
                 $az.DeploymentAcsOptIn | Should -BeTrue
                 @(Get-StubScriptCalls $result.Sandbox) | Should -BeNullOrEmpty
+            }
+
+            It "Uses correctly rebased temporary parameters and leaves the original file unchanged" {
+                $result = Start-InfraDeploy @{ Mode = 'whatif'; EnableAcsEmailSenderRole = $true }
+
+                $result.ExitCode | Should -Be 0
+                $az.ValidationParamsContent | Should -Match "using '../infra/infrastructure.bicep'"
+                $az.ParamsFileAtDeploy | Should -Match '(?m)^param enableAcsEmailSenderRole = true\s*$'
+                $az.ValidationParamsFile | Should -BeLike "$($result.Sandbox)/.tmp/*"
+                Test-Path $az.ValidationParamsFile | Should -BeFalse
+                Test-Path $az.DeployParams.TemplateParameterFile | Should -BeFalse
+                (Get-Content (Join-Path $result.Sandbox 'infra/parameters/prod-infrastructure.bicepparam') -Raw).Trim() | Should -Be $paramsText.Trim()
+            }
+
+            It "Removes temporary parameter files when the Az validator throws" {
+                Mock Test-AzDeployment {
+                    $az.ValidationParamsFile = $TemplateParameterFile
+                    throw 'native validation failed'
+                }
+                $result = Start-InfraDeploy @{ Mode = 'validate'; EnableAcsEmailSenderRole = $true }
+
+                $result.Error.Exception.Message | Should -Match 'native validation failed'
+                $az.ValidationParamsFile | Should -BeLike "$($result.Sandbox)/.tmp/*"
+                Test-Path $az.ValidationParamsFile | Should -BeFalse
+                Should -Invoke New-AzDeployment -Times 0 -Exactly
             }
         }
 
@@ -378,16 +410,16 @@ Describe "Deploy-Infrastructure" {
 
     Context "LinkEmailDomain and email domain handling" {
         It "Leaves the parameter file untouched by default" {
-            Start-InfraDeploy @{ Mode = 'deploy' } | Out-Null
+            $result = Start-InfraDeploy @{ Mode = 'deploy' }
 
-            $az.DeployParams.TemplateParameterFile | Should -Match 'prod-infrastructure\.bicepparam$'
+            (Get-Content (Join-Path $result.Sandbox 'infra/parameters/prod-infrastructure.bicepparam') -Raw).Trim() | Should -Be $paramsText.Trim()
             $az.ParamsFileAtDeploy | Should -Match 'param linkEmailDomain = false'
         }
 
         It "Deploys with an override file that links the domain when -LinkEmailDomain is set, then removes it" {
             $result = Start-InfraDeploy @{ Mode = 'deploy'; LinkEmailDomain = $true }
 
-            $az.DeployParams.TemplateParameterFile | Should -Match 'prod-infrastructure-override\.bicepparam$'
+            $az.DeployParams.TemplateParameterFile | Should -BeLike "$($result.Sandbox)/.tmp/*"
             $az.ParamsFileAtDeploy | Should -Match 'param linkEmailDomain = true'
             Test-Path (Join-Path $result.Sandbox 'infra/parameters/prod-infrastructure-override.bicepparam') | Should -BeFalse
         }

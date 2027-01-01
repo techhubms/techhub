@@ -97,6 +97,44 @@ function Write-Detail {
     Write-Host "   $Message" -ForegroundColor Gray
 }
 
+function Invoke-InfrastructureDeployment {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateSet('Test-AzDeployment', 'New-AzDeployment')]
+        [string]$Command,
+
+        [Parameter(Mandatory)]
+        [hashtable]$Arguments,
+
+        [Parameter()]
+        [string]$ParameterContent
+    )
+    $temporaryDirectory = Join-Path $workspaceRoot '.tmp'
+    New-Item -ItemType Directory -Path $temporaryDirectory -Force | Out-Null
+    $temporaryFile = Join-Path $temporaryDirectory "infra-parameters-$([guid]::NewGuid().ToString('N')).bicepparam"
+    $content = if ($PSBoundParameters.ContainsKey('ParameterContent')) { $ParameterContent } else {
+        Get-Content $Arguments.TemplateParameterFile -Raw
+    }
+    $usingPattern = "(?m)^[ `t]*using[ `t]+'[^']+'[ `t]*`r?$"
+    if ($content -notmatch $usingPattern) { throw 'Expected a local Bicep template reference in the infrastructure parameter file.' }
+    $templatePath = [System.IO.Path]::GetRelativePath($temporaryDirectory, $Arguments.TemplateFile).Replace('\', '/')
+    $content = $content -replace $usingPattern, "using '$templatePath'"
+    $roleSetting = "param enableAcsEmailSenderRole = $($EnableAcsEmailSenderRole.IsPresent.ToString().ToLowerInvariant())"
+    $rolePattern = '(?m)^[ \t]*param[ \t]+enableAcsEmailSenderRole[ \t]*=[^\r\n]*\r?$'
+    if ($content -match $rolePattern) { $content = $content -replace $rolePattern, $roleSetting }
+    else { $content += "`n$roleSetting`n" }
+    try {
+        Set-Content -LiteralPath $temporaryFile -Value $content
+        $effectiveArguments = $Arguments.Clone()
+        $effectiveArguments.TemplateParameterFile = $temporaryFile
+        & $Command @effectiveArguments
+    }
+    finally {
+        if (Test-Path -LiteralPath $temporaryFile) { Remove-Item -LiteralPath $temporaryFile -Force }
+    }
+}
+
 function Write-DeploymentFailureDetails {
     param([string]$DeploymentName)
     # The top-level error only says "at least one resource deployment operation failed" —
@@ -228,12 +266,12 @@ $deploymentName = "techhub-prod-infra-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
 if ($Mode -in @('validate', 'whatif', 'deploy')) {
     Write-Step "Validating Bicep template"
 
-    $validationErrors = Test-AzDeployment `
-        -Location $Location `
-        -TemplateFile $infraTemplateFile `
-        -TemplateParameterFile $infraParamsFile `
-        -enableAcsEmailSenderRole $EnableAcsEmailSenderRole.IsPresent `
-        -SkipTemplateParameterPrompt
+    $validationErrors = Invoke-InfrastructureDeployment -Command 'Test-AzDeployment' -Arguments @{
+        Location = $Location
+        TemplateFile = $infraTemplateFile
+        TemplateParameterFile = $infraParamsFile
+        SkipTemplateParameterPrompt = $true
+    }
     if ($validationErrors) {
         $validationErrors | ForEach-Object { Write-Fail $_.Message }
         Write-Fail "Infrastructure template validation failed"
@@ -246,13 +284,13 @@ if ($Mode -in @('validate', 'whatif', 'deploy')) {
 if ($Mode -eq 'whatif') {
     Write-Step "Running What-If: infrastructure"
     try {
-        New-AzDeployment `
-            -Location $Location `
-            -TemplateFile $infraTemplateFile `
-            -TemplateParameterFile $infraParamsFile `
-            -enableAcsEmailSenderRole $EnableAcsEmailSenderRole.IsPresent `
-            -SkipTemplateParameterPrompt `
-            -WhatIf
+        Invoke-InfrastructureDeployment -Command 'New-AzDeployment' -Arguments @{
+            Location = $Location
+            TemplateFile = $infraTemplateFile
+            TemplateParameterFile = $infraParamsFile
+            SkipTemplateParameterPrompt = $true
+            WhatIf = $true
+        }
     } catch {
         Write-Fail "What-If failed: $_"
         exit 1
@@ -307,15 +345,11 @@ if ($Mode -eq 'deploy') {
     $savedVerbose = $VerbosePreference
     $VerbosePreference = 'Continue'
     try {
-        $effectiveParamsFile = $infraParamsFile
-        $tempParamsFile = $null
         $paramsContent = Get-Content $infraParamsFile -Raw
-        $paramsChanged = $false
 
         if ($LinkEmailDomain) {
             Write-Warn "LinkEmailDomain is set — domain will be linked to ACS. Only use this after DNS verification."
             $paramsContent = $paramsContent -replace 'param linkEmailDomain = (?:false|true)', 'param linkEmailDomain = true'
-            $paramsChanged = $true
         }
 
         # Every PUT of the ACS email domain resets its DNS verification to NotStarted, which then makes
@@ -326,24 +360,16 @@ if ($Mode -eq 'deploy') {
         if ($emailDomain) {
             Write-Detail "Email domain mail.hub.ms already exists — not re-deploying it (a PUT would reset its DNS verification)"
             $paramsContent += "`nparam createEmailDomain = false`n"
-            $paramsChanged = $true
         }
 
-        if ($paramsChanged) {
-            # Write temp file to the same directory so the 'using' relative path remains valid
-            $tempParamsFile = Join-Path (Split-Path $infraParamsFile) "prod-infrastructure-override.bicepparam"
-            Set-Content $tempParamsFile $paramsContent
-            $effectiveParamsFile = $tempParamsFile
-        }
         $deployParams = @{
             Name = $deploymentName
             Location = $Location
             TemplateFile = $infraTemplateFile
-            TemplateParameterFile = $effectiveParamsFile
-            enableAcsEmailSenderRole = $EnableAcsEmailSenderRole.IsPresent
+            TemplateParameterFile = $infraParamsFile
             SkipTemplateParameterPrompt = $true
         }
-        New-AzDeployment @deployParams -OutVariable infraResult | Out-Null
+        Invoke-InfrastructureDeployment -Command 'New-AzDeployment' -Arguments $deployParams -ParameterContent $paramsContent -OutVariable infraResult | Out-Null
     } catch {
         # New-AzDeployment polls the ARM operation for the whole (long-running) deployment
         # duration; a transient network blip during that polling throws this generic HttpClient
@@ -383,9 +409,6 @@ if ($Mode -eq 'deploy') {
         $infraResult = @($deployment)
     } finally {
         $VerbosePreference = $savedVerbose
-        if ($tempParamsFile -and (Test-Path $tempParamsFile)) {
-            Remove-Item $tempParamsFile -Force
-        }
     }
     Write-Ok "Base infrastructure deployed successfully"
 
