@@ -75,6 +75,7 @@ See [docs/repository-structure.md](../docs/repository-structure.md) for the comp
 
 - **TechHubRunner.psm1**: Exports `Run`, `Stop-Servers`, `Stop-OrphanedTestProcesses`, `Start-McpInspector`, and `Start-PostgresContainer`. Auto-imported in every session (see [docs/running-and-testing.md](../docs/running-and-testing.md)).
 - **Restore-Database.ps1**: Dumps the production database and restores it locally (`-Target local`) or only dumps to `.tmp/` (`-Target disk`).
+- **Set-DatabaseLeastPrivilege.ps1**: Checks, applies or rolls back the non-administrator database role of the API on the production server. See [docs/database.md](../docs/database.md#database-roles).
 - **Invoke-Sql.ps1**: Runs one SQL query against the local PostgreSQL container. Extend it for specific local-query use cases.
 - **Setup-UserSecrets.ps1**: Fills .NET user secrets for local development (localhost Entra ID app, AI endpoint, newsletter unsubscribe secret) from Azure. Never sets the newsletter email endpoint or sender, and does not copy plain configuration such as AI model settings.
 - **Generate-DevCertificate.ps1**, **Normalize-Images.ps1**: HTTPS dev certificate and image normalization helpers.

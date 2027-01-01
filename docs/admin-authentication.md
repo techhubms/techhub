@@ -110,7 +110,7 @@ Use `Assign-AdminUsers.ps1 -Environment <env>` to assign the admin users to the 
 
 In production no client secret exists. The Web app proves its identity with the managed identity
 `id-techhub-web-prod`, trusted through the federated credential `techhub-web-identity-v2`.
-The previous `techhub-web-managed-identity` credential remains in place during the transition.
+It is the only federated credential the application needs; the API identity cannot sign in as the app.
 
 ```powershell
 # After the new Web identity exists, create or repair its trust.
@@ -124,8 +124,8 @@ Phase 2. Local deployments set the environment variable of the same name. The Ph
 compares it with the current identity and fails closed on a missing or mismatched value. This gate
 does not verify Graph federation itself; Phase 1's separate preview-identity cleanup requires
 Graph application read access. Repeat this process
-if the identity is recreated. Remove the old trust only after verifying the new login and rollback
-plan; the script never removes it.
+if the identity is recreated. The script never removes credentials: remove a stale trust only after
+verifying the new login.
 
 ### Guided identity cutover
 

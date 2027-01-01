@@ -17,6 +17,8 @@ param primaryHosts = ['tech.hub.ms', 'tech.xebia.ms']
 param postgresServerName = 'psql-techhub-prod'
 param postgresAdminLogin = 'techhubadmin'
 param postgresAdminPassword = readEnvironmentVariable('POSTGRES_ADMIN_PASSWORD')
+// Entra group 'techhub-db-admins' (object ID, not a secret) — see docs/database.md
+param postgresEntraAdminGroupObjectId = '32f7aef1-38a2-483b-afc9-7e53c66ebc3f'
 // Azure AI Foundry (OpenAI)
 param openAiName = 'oai-techhub-prod'
 // Model deployments (names, versions, capacity) are defined in modules/openai.bicep
