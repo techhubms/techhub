@@ -17,12 +17,13 @@ Internet
     └── Admin IP (allowlisted for Key Vault, PostgreSQL, and AI Foundry)
 
 Prod VNet — vnet-techhub-prod (10.2.0.0/16) [rg-techhub-prod]
-    ├── snet-app-service (10.2.0.0/23) — Regional VNet Integration for asp-techhub-prod (Basic B2)
-    │    │
-    │    ├── app-techhub-web-prod   — public HTTPS ingress, reachable from internet
-    │    │
-    │    └── app-techhub-api-prod   — IP-restricted to the Web site's VNet-integration outbound
-    │            address only; NOT reachable from the internet (Web calls API over the VNet)
+    ├── snet-web (10.2.6.0/26) — Web outbound integration, public HTTPS ingress
+    │    └── app-techhub-web-prod → API public hostname over HTTPS (subnet-restricted)
+    │         Direct private database access is blocked
+    │
+    ├── snet-app-service (10.2.0.0/23) — API outbound integration
+    │    └── app-techhub-api-prod → PostgreSQL private endpoint on TCP 5432
+    │         Application ingress accepts only snet-web
     │
     └── snet-private-endpoints (10.2.2.0/27) — private endpoint NICs only
          │
@@ -39,13 +40,52 @@ Prod VNet — vnet-techhub-prod (10.2.0.0/16) [rg-techhub-prod]
 
 There are three subnets:
 
-- `snet-app-service` (`10.2.0.0/23`), delegated to `Microsoft.Web/serverFarms` — Regional VNet
-  Integration for the production App Service Plan (`asp-techhub-prod`)
+- `snet-app-service` (`10.2.0.0/23`), delegated to `Microsoft.Web/serverFarms`, is the API's
+  outbound integration subnet. Keeping its existing name and range avoids moving the API
+- `snet-web` (`10.2.6.0/26`), also delegated to `Microsoft.Web/serverFarms`, is the Web site's
+  outbound integration subnet
 - `snet-private-endpoints` (`10.2.2.0/27`), hosts the PostgreSQL private endpoint NICs —
   private endpoints cannot share a subnet delegated to
   `Microsoft.Web/serverFarms`
 
 No hub-spoke peering.
+
+Both sites still share `asp-techhub-prod` (Basic B2). An App Service plan supports two VNet
+integrations, so separating their outbound subnets needs no additional plan. This is network
+segmentation, not separate compute isolation.
+
+### Network Security Groups
+
+| NSG | Applied to | Rules |
+|-----|------------|-------|
+| `nsg-techhub-web-egress` | `snet-web` | Allow Azure DNS on TCP/UDP 53 and public HTTPS on TCP 443. Deny RFC1918 private destinations before the HTTPS allow, then deny all other outbound traffic |
+| `nsg-techhub-api-egress` | `snet-app-service` | Allow Azure DNS and TCP 5432 to the private-endpoint subnet. Deny other RFC1918 private destinations, then allow public HTTP/HTTPS on TCP 80/443 and deny other outbound traffic |
+| `nsg-techhub-postgres` | `snet-private-endpoints` | Allow inbound TCP 5432 only from the API subnet, then deny other inbound traffic before Azure's default VNet allow |
+
+Private-endpoint NSG policies are enabled on `snet-private-endpoints`. Merely attaching an NSG
+without this setting would not filter traffic to the database endpoint. The NSGs are stateful,
+so replies to permitted connections do not need additional rules.
+
+App Service integration-subnet NSGs filter outbound traffic only. They do not protect public
+Web ingress or API ingress, which uses App Service access restrictions. Both sites route
+application traffic through their integrations. Container image pulls retain the existing
+platform routing and are not covered by these outbound rules.
+
+The API must download feeds and articles from arbitrary public hosts, including HTTP redirects.
+The Web site needs public HTTPS for the API, Entra ID, Key Vault and telemetry. These rules
+reduce private lateral access and restrict ports, but cannot prevent data exfiltration over
+allowed HTTP/HTTPS. An NSG does not filter by hostname. Service firewalls and separate
+least-privilege identities remain necessary.
+
+**Local database access is unchanged:** an allowlisted admin connects to PostgreSQL's public
+endpoint, which does not traverse the private-endpoint subnet NSG. A future VPN client using
+the private endpoint would need an explicit allow rule for its client range.
+
+**Rollout:** deploy Phase 1 before Phase 2. Phase 1 creates `snet-web`, attaches the NSGs and
+allows both application subnets through Key Vault. Phase 2 changes the API's caller restriction
+and moves Web's integration. These writes are not atomic, so use a maintenance window for
+the initial move and verify Web/API health, admin login, Key Vault references, database
+connections, feed downloads and telemetry before completing it.
 
 ## App Service Ingress
 
@@ -76,7 +116,7 @@ Admin access to Azure resources is controlled via per-resource IP firewall rules
 | Resource | Firewall Mechanism | Access |
 |----------|-------------------|--------|
 | Key Vault | `networkAcls.virtualNetworkRules` (VNet traffic) + `networkAcls.ipRules` (admin traffic) | App Service sites via service endpoint; admin IPs via public access; default deny, `AzureServices` bypass (see [Key Vault](#key-vault)) |
-| PostgreSQL | Private endpoint (VNet traffic) + per-IP/range firewall rules (admin traffic) | App Service sites via private endpoint; admin IPs via public access; default deny otherwise |
+| PostgreSQL | Private endpoint with NSG (VNet traffic) + per-IP/range firewall rules (admin traffic) | API subnet only via private endpoint; admin IPs via public access; default deny otherwise |
 | AI Foundry | `networkAcls.virtualNetworkRules` (VNet traffic) + `networkAcls.ipRules` (admin traffic) | API site via service endpoint; admin IPs via public access; default deny, no trusted-services bypass |
 | Log Analytics | Public ingestion + query enabled | RBAC-protected |
 | App Insights | Public ingestion + query enabled | RBAC-protected; browser JS SDK over public internet |
@@ -121,7 +161,7 @@ Security:
   runs outside the customer's VNet and can only reach the public endpoint. With `bypass: 'None'`
   the import fails with a generic "does not have access" error. RBAC is enforced either way.
   `Renew-WildcardCertificates.ps1` also adds and removes a temporary IP rule for the machine it runs on.
-- **Service endpoint**: `Microsoft.KeyVault` on `snet-app-service`. See
+- **Service endpoint**: `Microsoft.KeyVault` on `snet-app-service` and `snet-web`. See
   [Service Endpoints Instead of Private Endpoints](#service-endpoints-instead-of-private-endpoints)
 - **Authorization**: RBAC (Key Vault Administrator role for admins; Key Vault Secrets User for
   the managed identity used by App Service sites)
@@ -155,10 +195,12 @@ Production has a permanent PostgreSQL Flexible Server in `rg-techhub-prod`.
 - **Public access**: Enabled with firewall rules for admin IPs only
 - **Private endpoint**: `pe-psql-techhub-prod` in `snet-private-endpoints`, resolved via the
   `privatelink.postgres.database.azure.com` Private DNS Zone linked to the VNet
-- **App Service sites** reach PostgreSQL over the **private endpoint** — traffic stays on the VNet
+- **The API site** reaches PostgreSQL over the **private endpoint** — traffic stays on the VNet
   and never touches the public internet. This replaced a NAT Gateway (`natgw-techhub-prod`) that
   previously gave the compute layer a single stable outbound public IP for firewall allowlisting;
   the private endpoint removes both the NAT Gateway cost and the public-internet hop entirely.
+- **The Web site** cannot connect directly to the private endpoint. It reads and writes content
+  through the API, and its outbound subnet is denied by the database endpoint NSG.
 - **Admin** reaches PostgreSQL via IP-allowlisted public access
 
 > **Authentication**: The `id-techhub-prod` user-assigned managed identity is registered as the

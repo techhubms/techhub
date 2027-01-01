@@ -50,8 +50,11 @@ param wildcardCertNames object = {}
 @description('VNet name (existing resource)')
 param vnetName string = 'vnet-techhub-prod'
 
-@description('App Service Regional VNet Integration subnet name (existing resource)')
+@description('API Regional VNet Integration subnet name (existing resource)')
 param appServiceSubnetName string = 'snet-app-service'
+
+@description('Web Regional VNet Integration subnet name (existing resource)')
+param webSubnetName string = 'snet-web'
 
 @description('PostgreSQL server name (existing resource)')
 param postgresServerName string = 'psql-techhub-prod'
@@ -122,11 +125,15 @@ resource appServicePlan 'Microsoft.Web/serverfarms@2023-12-01' existing = {
   name: appServicePlanName
 }
 
-// Regional VNet Integration subnet — shared by both API and Web sites (they're on the same
-// App Service Plan, and a single subnet can serve one Plan's VNet integration).
+// One plan supports two integrations; each site uses its own outbound subnet.
 resource appServiceSubnet 'Microsoft.Network/virtualNetworks/subnets@2025-01-01' existing = {
   scope: resourceGroup
   name: '${vnetName}/${appServiceSubnetName}'
+}
+
+resource webSubnet 'Microsoft.Network/virtualNetworks/subnets@2025-01-01' existing = {
+  scope: resourceGroup
+  name: '${vnetName}/${webSubnetName}'
 }
 
 resource appInsights 'Microsoft.Insights/components@2020-02-02' existing = {
@@ -188,7 +195,7 @@ module apiApp './modules/api.bicep' = {
     siteName: apiAppName
     appServicePlanId: appServicePlan.id
     vnetIntegrationSubnetId: appServiceSubnet.id
-    allowedCallerSubnetId: appServiceSubnet.id
+    allowedCallerSubnetId: webSubnet.id
     githubRegistryUsername: githubRegistryUsername
     githubRegistryAuthUsername: githubRegistryAuthUsername
     identityId: managedIdentity.id
@@ -218,7 +225,7 @@ module webApp './modules/web.bicep' = {
     location: location
     siteName: webAppName
     appServicePlanId: appServicePlan.id
-    vnetIntegrationSubnetId: appServiceSubnet.id
+    vnetIntegrationSubnetId: webSubnet.id
     githubRegistryUsername: githubRegistryUsername
     githubRegistryAuthUsername: githubRegistryAuthUsername
     identityId: managedIdentity.id
