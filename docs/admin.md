@@ -4,7 +4,7 @@ The admin area lets maintainers run and monitor the content pipelines, edit cont
 
 ## Overview
 
-- Every `/api/admin/*` endpoint requires the `AdminOnly` policy: an authenticated user whose token carries the `Admin.Access` scope. When `AzureAd:ClientId` is not configured, the policy allows all requests outside Production (local development, tests, PR previews) and denies all requests in Production, so a lost setting can never open the admin endpoints.
+- Every `/api/admin/*` endpoint requires the `AdminOnly` policy: an authenticated user whose token carries the `Admin.Access` scope. When `AzureAd:ClientId` is not configured, the policy allows all requests outside Production (local development and tests) and denies all requests in Production, so a lost setting can never open the admin endpoints.
 - The Web admin pages never call the API anonymously. They forward the signed-in user's access token.
 - Inputs are sanitized before use, and mutations that change content invalidate the server-side content cache so changes show up immediately.
 - Endpoints are defined in [AdminEndpoints.cs](../src/TechHub.Api/Endpoints/AdminEndpoints.cs), [NewsletterEndpoints.cs](../src/TechHub.Api/Endpoints/NewsletterEndpoints.cs) and [GhcFeaturesEndpoints.cs](../src/TechHub.Api/Endpoints/GhcFeaturesEndpoints.cs).

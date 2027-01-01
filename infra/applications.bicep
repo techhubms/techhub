@@ -65,10 +65,7 @@ param githubRegistryUsername string = 'techhubms'
 @description('GitHub username of the PAT owner for ghcr.io authentication')
 param githubRegistryAuthUsername string = githubRegistryUsername
 
-@description('Application Insights connection string override. Default (@existing) reads the value from the existing Azure resource. Set to empty string to disable telemetry (e.g. for PR preview environments).')
-param appInsightsConnectionString string = '@existing'
-
-@description('Google Analytics Measurement ID (e.g. G-XXXXXXXXXX). Set to empty string to disable GA telemetry for PR preview environments.')
+@description('Google Analytics Measurement ID (e.g. G-XXXXXXXXXX).')
 param googleAnalyticsMeasurementId string = 'G-95LLB67KJV'
 
 @description('Key Vault secret name for Newsletter ACS endpoint URL. Populated by Deploy-Infrastructure.ps1 via Sync-KeyVaultSecrets.ps1.')
@@ -168,10 +165,6 @@ var keyVaultUri = 'https://${keyVaultName}${environment().suffixes.keyvaultDns}/
 // (2 x 15 = 30) and bursts from eating the server's memory.
 var dbConnectionString = 'Host=${postgresServer.properties.fullyQualifiedDomainName};Database=${postgresDatabase.name};Username=${prodIdentityName};SSL Mode=Require;Maximum Pool Size=15'
 var allCustomDomains = [for entry in items(wildcardCertNames): '*.${entry.key}']
-// Resolve App Insights connection string: use override when provided, otherwise read from existing resource.
-// Pass '@existing' (default) to use the Azure resource value; pass '' to disable telemetry for PR environments.
-var effectiveAppInsightsConnStr = appInsightsConnectionString == '@existing' ? appInsights.properties.ConnectionString : appInsightsConnectionString
-
 // ============================================================================
 // Wildcard certificates
 // ============================================================================
@@ -201,7 +194,7 @@ module apiApp './modules/api.bicep' = {
     identityId: managedIdentity.id
     identityClientId: managedIdentity.properties.clientId
     imageTag: apiImageTag
-    appInsightsConnectionString: effectiveAppInsightsConnStr
+    appInsightsConnectionString: appInsights.properties.ConnectionString
     keyVaultUri: keyVaultUri
     dbConnectionString: dbConnectionString
     webFqdns: !empty(primaryHosts) ? primaryHosts : ['${webAppName}.azurewebsites.net']
@@ -209,9 +202,6 @@ module apiApp './modules/api.bicep' = {
     azureAdClientId: azureAdClientId
     aiCategorizationEndpoint: openAiAccount.properties.endpoint
     aiProfiles: aiProfiles
-    contentProcessorEnabled: true
-    roundupGeneratorEnabled: true
-    newsletterScheduledSendEnabled: true
     acsEndpointSecretName: acsEndpointSecretName
     acsSenderAddressSecretName: 'techhub-prod-acs-sender-address'
     newsletterUnsubscribeSecretName: 'techhub-prod-newsletter-unsubscribe-secret'
@@ -235,12 +225,11 @@ module webApp './modules/web.bicep' = {
     identityClientId: managedIdentity.properties.clientId
     imageTag: webImageTag
     apiBaseUrl: apiApp.outputs.fqdn
-    appInsightsConnectionString: effectiveAppInsightsConnStr
+    appInsightsConnectionString: appInsights.properties.ConnectionString
     customDomains: allCustomDomains
     primaryHosts: primaryHosts
     wildcardCertNames: wildcardCertNames
     keyVaultUri: keyVaultUri
-    e2eBypassTokenSecretName: 'techhub-prod-e2e-bypass-token'
     azureAdTenantId: azureAdTenantId
     azureAdClientId: azureAdClientId
     googleAnalyticsMeasurementId: googleAnalyticsMeasurementId

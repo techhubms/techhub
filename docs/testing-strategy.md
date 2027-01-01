@@ -59,7 +59,7 @@ Testcontainers spins up a throwaway `postgres:17.5-alpine3.22` container per tes
 
 **Goal**: Test critical user journeys through the complete system via Playwright browser tests.
 
-**Target**: Configurable via `E2E_BASE_URL` environment variable (defaults to `https://localhost:5003`). In CI, runs against the PR preview deployment (each PR gets its own isolated environment with its own database).
+**Target**: Configurable via `E2E_BASE_URL` environment variable (defaults to `https://localhost:5003`). In CI, runs against production after the main-branch deployment.
 
 **What's Real**:
 

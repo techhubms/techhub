@@ -33,16 +33,13 @@ param wildcardCertNames object = {}
 @description('Key Vault URI (e.g. https://kv-techhub-prod.vault.azure.net/) — used to resolve KV secret references')
 param keyVaultUri string
 
-@description('Key Vault secret name holding the E2E rate-limit bypass token. Leave empty to disable the bypass (the app then ignores any token).')
-param e2eBypassTokenSecretName string = ''
-
 @description('Azure AD tenant ID (not a secret — public Entra identifier)')
 param azureAdTenantId string = ''
 
 @description('Azure AD client ID (not a secret — public Entra identifier)')
 param azureAdClientId string = ''
 
-@description('Google Analytics Measurement ID (e.g. G-XXXXXXXXXX). Pass empty string to disable GA telemetry (PR preview environments).')
+@description('Google Analytics Measurement ID (e.g. G-XXXXXXXXXX).')
 param googleAnalyticsMeasurementId string = ''
 
 @description('Tags applied to the Web app')
@@ -53,9 +50,6 @@ param logAnalyticsWorkspaceId string = ''
 
 @description('Heap hard limit for the .NET GC (DOTNET_GCHeapHardLimit), in hexadecimal bytes. 32000000 is 800 MB. The runtime fails the allocation in this process instead of growing until the plan runs out of memory and every container on it is killed. Empty leaves the heap uncapped.')
 param gcHeapHardLimitHex string = '32000000'
-
-@description('ASPNETCORE_ENVIRONMENT value. Use "Staging" for PR preview environments.')
-param aspNetCoreEnvironment string = 'Production'
 
 var imageReference = 'ghcr.io/${githubRegistryUsername}/techhub-web:${imageTag}'
 
@@ -78,7 +72,7 @@ var certIndexByDomain = !empty(certEntries) ? toObject(certIndexPairs, item => i
 var staticEnvVars = [
   {
     name: 'ASPNETCORE_ENVIRONMENT'
-    value: aspNetCoreEnvironment
+    value: 'Production'
   }
   {
     name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'
@@ -141,14 +135,12 @@ var aadCredentialEnvVars = empty(azureAdClientId)
         value: identityClientId
       }
     ]
-var e2eBypassEnvVars = empty(e2eBypassTokenSecretName)
-  ? []
-  : [
-      {
-        name: 'RateLimiting__E2EBypassToken'
-        value: kvRef(keyVaultUri, e2eBypassTokenSecretName)
-      }
-    ]
+var e2eBypassEnvVars = [
+  {
+    name: 'RateLimiting__E2EBypassToken'
+    value: kvRef(keyVaultUri, 'techhub-prod-e2e-bypass-token')
+  }
+]
 var primaryHostEnvVars = [for (host, i) in primaryHosts: {
   name: 'PrimaryHosts__${i}'
   value: host

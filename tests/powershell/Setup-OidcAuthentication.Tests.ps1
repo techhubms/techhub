@@ -62,12 +62,12 @@ Describe "Setup-OidcAuthentication" {
     }
 
     Context "Federated credentials" {
-        It "Creates the three GitHub Actions credentials against the GitHub OIDC issuer" {
+        It "Creates the production and main-branch credentials against the GitHub OIDC issuer" {
             $result = Invoke-ScriptUnderTest $scriptPath
 
             $result.ExitCode | Should -Be 0
-            $created | Should -HaveCount 3
-            $created.name | Should -Be @('techhub-environment-staging', 'techhub-environment-production', 'techhub-ref-main')
+            $created | Should -HaveCount 2
+            $created.name | Should -Be @('techhub-environment-production', 'techhub-ref-main')
             foreach ($cred in $created) {
                 $cred.issuer | Should -Be 'https://token.actions.githubusercontent.com'
                 $cred.audiences | Should -Be @('api://AzureADTokenExchange')
@@ -78,21 +78,21 @@ Describe "Setup-OidcAuthentication" {
             Invoke-ScriptUnderTest $scriptPath | Out-Null
 
             $created.subject | Should -Be @(
-                'repo:techhubms/techhub:environment:staging'
                 'repo:techhubms/techhub:environment:production'
                 'repo:techhubms/techhub:ref:refs/heads/main'
             )
         }
 
-        It "Deletes the retired pull_request credential, which let any PR branch log in to Azure" {
-            Add-CliRule $cli 'az' '^az ad app federated-credential list' '[{"name":"techhub-ref-main"},{"name":"techhub-pull-request"}]' -First
+        It "Deletes retired PR and staging credentials" {
+            Add-CliRule $cli 'az' '^az ad app federated-credential list' '[{"name":"techhub-ref-main"},{"name":"techhub-pull-request"},{"name":"techhub-environment-staging"}]' -First
 
             $result = Invoke-ScriptUnderTest $scriptPath
 
             $result.ExitCode | Should -Be 0
             $deletes = @(Get-CliCalls $cli '^az ad app federated-credential delete')
-            $deletes | Should -HaveCount 1
+            $deletes | Should -HaveCount 2
             $deletes[0] | Should -Match "--id $defaultAppId --federated-credential-id techhub-pull-request"
+            $deletes[1] | Should -Match "--id $defaultAppId --federated-credential-id techhub-environment-staging"
         }
 
         It "Does not delete anything when the retired credential is absent" {
@@ -102,20 +102,20 @@ Describe "Setup-OidcAuthentication" {
         }
 
         It "Exits 1 without setting variables when the retired credential cannot be deleted" {
-            Add-CliRule $cli 'az' '^az ad app federated-credential list' '[{"name":"techhub-pull-request"}]' -First
+            Add-CliRule $cli 'az' '^az ad app federated-credential list' '[{"name":"techhub-environment-staging"}]' -First
             Add-CliRule $cli 'az' '^az ad app federated-credential delete' 'denied' -ExitCode 1 -First
 
             $result = Invoke-ScriptUnderTest $scriptPath
 
             $result.ExitCode | Should -Be 1
-            $result.Output | Should -Match "Failed to delete 'techhub-pull-request'"
+            $result.Output | Should -Match "Failed to delete 'techhub-environment-staging'"
             @(Get-CliCalls $cli '^gh variable set') | Should -BeNullOrEmpty
         }
 
         It "Uses the GitHubRepo parameter for subjects and variables" {
             Invoke-ScriptUnderTest $scriptPath @{ GitHubRepo = 'someone/else' } | Out-Null
 
-            $created[0].subject | Should -Be 'repo:someone/else:environment:staging'
+            $created[0].subject | Should -Be 'repo:someone/else:environment:production'
             foreach ($call in @(Get-CliCalls $cli '^gh variable set')) { $call | Should -Match '--repo someone/else$' }
         }
 
@@ -131,7 +131,7 @@ Describe "Setup-OidcAuthentication" {
             $result = Invoke-ScriptUnderTest $scriptPath
 
             $result.ExitCode | Should -Be 0
-            $created.name | Should -Be @('techhub-environment-staging', 'techhub-environment-production')
+            $created.name | Should -Be @('techhub-environment-production')
             $result.Output | Should -Match '\[SKIP\] techhub-ref-main'
         }
 
@@ -150,7 +150,7 @@ Describe "Setup-OidcAuthentication" {
             $result = Invoke-ScriptUnderTest $scriptPath
 
             $result.ExitCode | Should -Be 1
-            $result.Output | Should -Match "Failed to create 'techhub-environment-staging'"
+            $result.Output | Should -Match "Failed to create 'techhub-environment-production'"
             @(Get-CliCalls $cli '^gh variable set') | Should -BeNullOrEmpty
         }
     }

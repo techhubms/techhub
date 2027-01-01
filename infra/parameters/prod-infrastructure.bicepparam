@@ -9,7 +9,6 @@ param appServicePlanName = 'asp-techhub-prod'
 param vnetName = 'vnet-techhub-prod'
 param addressSpacePrefix = '10.2.0.0/16'
 param appServiceSubnetPrefix = '10.2.0.0/23'
-param appServicePrSubnetPrefix = '10.2.4.0/23'
 param privateEndpointsSubnetPrefix = '10.2.2.0/27'
 // Availability tests — same hosts as the production web app
 param primaryHosts = ['tech.hub.ms', 'tech.xebia.ms']

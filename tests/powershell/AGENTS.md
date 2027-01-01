@@ -16,7 +16,6 @@ Every script in `scripts/` has a test file named after it (`TechHubRunner.psm1` 
 | `Deploy-Application.Tests.ps1` | `Deploy-Application.ps1` |
 | `Deploy-Applications.Tests.ps1` | `Deploy-Applications.ps1` |
 | `Deploy-Infrastructure.Tests.ps1` | `Deploy-Infrastructure.ps1` |
-| `Deploy-PrPreview.Tests.ps1` | `Deploy-PrPreview.ps1` |
 | `Fetch-VideoTranscripts.Tests.ps1` | `Fetch-VideoTranscripts.ps1` |
 | `Generate-DevCertificate.Tests.ps1` | `Generate-DevCertificate.ps1` |
 | `Invoke-Sql.Tests.ps1` | `Invoke-Sql.ps1` |
@@ -27,7 +26,6 @@ Every script in `scripts/` has a test file named after it (`TechHubRunner.psm1` 
 | `Setup-OidcAuthentication.Tests.ps1` | `Setup-OidcAuthentication.ps1` |
 | `Setup-UserSecrets.Tests.ps1` | `Setup-UserSecrets.ps1` |
 | `Sync-KeyVaultSecrets.Tests.ps1` | `Sync-KeyVaultSecrets.ps1` |
-| `Teardown-PrEnvironments.Tests.ps1` | `Teardown-PrEnvironments.ps1` |
 | `Wait-ForLiveVersion.Tests.ps1` | `Wait-ForLiveVersion.ps1` |
 
 > **Note**: PowerShell content-processing and roundup-generation tests have been removed.

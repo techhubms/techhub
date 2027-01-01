@@ -19,8 +19,6 @@ and writes directly to the database.
 | Environment | Content Source |
 |-------------|---------------|
 | Production | `ContentProcessingBackgroundService` checks for due feeds every minute; each feed defaults to a 60-minute polling interval |
-| Staging | Scheduled processing is disabled. Data comes from a production snapshot (`scripts/Restore-Database.ps1`) |
-| PR previews | Scheduled jobs are disabled through environment variables. Manual triggers still work |
 | Local development | Scheduled processing is disabled. Data comes from a production snapshot |
 
 For local development, see [running-and-testing.md](running-and-testing.md) for setup instructions.
@@ -362,8 +360,7 @@ or restart are marked aborted on the next startup.
 A scheduled run happens only when **both** gates are open:
 
 1. The configuration flag (`ContentProcessor:Enabled` or `RoundupGenerator:Enabled`) is `true`. Both
-   default to `false` and are switched on only in Production. PR preview environments override them
-   with environment variables so a restored production database cannot trigger scheduled runs.
+   default to `false` and are switched on only in Production.
 2. The job's row in the `background_job_settings` table (`ContentProcessor`, `RoundupGenerator`) has
    `enabled = true`. Admins can change it at runtime on `/admin/settings`.
 

@@ -270,13 +270,12 @@ In production, Azure App Service terminates TLS at the edge and forwards request
 
 ### Subdomain Redirects
 
-`SubdomainRedirectMiddleware` resolves hostname variants before any content logic runs. Configured via `SubdomainShortcuts`, `PrimaryHosts`, and `PassthroughSubdomains` in `appsettings.json`.
+`SubdomainRedirectMiddleware` resolves hostname variants before any content logic runs. Configured via `SubdomainShortcuts` and `PrimaryHosts` in `appsettings.json`.
 
 | Hostname pattern | Outcome |
 |---|---|
 | Primary host (`tech.hub.ms`, `tech.xebia.ms`) | Pass through |
 | No dots (`localhost`) | Pass through |
-| Passthrough subdomain (`staging-tech.hub.ms`) | Pass through |
 | `www.<primaryHost>` | **301 → `https://<primaryHost>/path`** (path preserved) |
 | Known shortcut (`ghc.xebia.ms`) | **301 → `https://<primaryHost>/<section>/path`** |
 | Unknown subdomain on known domain | **301 → `https://<primaryHost>/`** (path stripped) |

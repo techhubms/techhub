@@ -9,7 +9,7 @@
 @description('Azure region for all alert resources (metric alerts and log query alerts)')
 param location string = resourceGroup().location
 
-@description('Environment name (staging, prod)')
+@description('Environment name used in alert resource names')
 param environmentName string
 
 @description('Shared action group resource ID')

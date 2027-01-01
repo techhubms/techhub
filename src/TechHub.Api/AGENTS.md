@@ -30,7 +30,7 @@ TechHub.Api/
 ├── Middleware/                   # ExceptionHandlerMiddleware
 ├── Services/                     # Background services (content processing, content fixer, roundup, newsletter, startup) and StartupStateService
 ├── appsettings.json              # Configuration (sections, collections, paths)
-└── appsettings.{Environment}.json # Per-environment overrides (Development, IntegrationTest, Staging, Production)
+└── appsettings.{Environment}.json # Per-environment overrides (Development, IntegrationTest, Production)
 ```
 
 ## Input Sanitization

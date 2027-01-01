@@ -81,13 +81,11 @@ Describe "Deploy-Applications" {
             }
         }
 
-        It "Applies the same hardened modules to production and PR previews" {
-            foreach ($file in @('applications', 'pr-applications')) {
-                $template = Get-Content (Join-Path $PSScriptRoot "../../infra/$file.bicep") -Raw
+        It "Applies the hardened modules to production" {
+            $template = Get-Content (Join-Path $PSScriptRoot "../../infra/applications.bicep") -Raw
 
-                $template | Should -Match "module apiApp './modules/api.bicep'"
-                $template | Should -Match "module webApp './modules/web.bicep'"
-            }
+            $template | Should -Match "module apiApp './modules/api.bicep'"
+            $template | Should -Match "module webApp './modules/web.bicep'"
         }
     }
 

@@ -28,8 +28,5 @@ param azureAdTenantId = '459df0d4-819b-42e9-9ff4-f9ddf3065c0c'
 param azureAdClientId = '03886f87-2316-4ee8-ba3b-353cfcb43f4c'
 // GitHub Container Registry
 param githubRegistryUsername = 'techhubms'
-// Telemetry — set to empty string in PR preview environments to prevent data from
-// appearing in production dashboards.
+// Production Google Analytics measurement ID.
 param googleAnalyticsMeasurementId = 'G-95LLB67KJV'
-// appInsightsConnectionString is left at its default ('@existing') so the deploy
-// script reads the live connection string from the Azure resource at deployment time.

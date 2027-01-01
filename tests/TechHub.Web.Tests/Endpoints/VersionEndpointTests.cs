@@ -5,17 +5,15 @@ using FluentAssertions;
 namespace TechHub.Web.Tests.Endpoints;
 
 /// <summary>
-/// Tests for the <c>/version</c> deployment probe in Program.cs — the image tag and the deploy timestamp
-/// parsed from the last 14 characters of the tag (<c>yyyyMMddHHmmss</c>).
+/// Tests for the <c>/version</c> deployment probe in Program.cs — the image tag and deploy timestamp
+/// parsed from production's <c>yyyyMMddHHmmss</c> image tag.
 /// </summary>
 public class VersionEndpointTests(DevelopmentWebFixture fixture) : IClassFixture<DevelopmentWebFixture>
 {
     [Theory]
     [InlineData("20260713141516", "2026-07-13T14:15:16+00:00")]
-    [InlineData("pr-42-20260713141516", "2026-07-13T14:15:16+00:00")]
-    [InlineData("latest-20260101000000", "2026-01-01T00:00:00+00:00")]
     [InlineData("20261231235959", "2026-12-31T23:59:59+00:00")]
-    public async Task Get_TagEndingInTimestamp_ReturnsTagAndParsedUtcDeployTime(string tag, string expectedDeployedAt)
+    public async Task Get_BareTimestampTag_ReturnsTagAndParsedUtcDeployTime(string tag, string expectedDeployedAt)
     {
         // Arrange
         fixture.SetConfig("DEPLOY_IMAGE_TAG", tag);
@@ -39,10 +37,10 @@ public class VersionEndpointTests(DevelopmentWebFixture fixture) : IClassFixture
     [InlineData("abcdefghijklmn")]
     [InlineData("20261345251516")]
     [InlineData("20260230141516")]
-    [InlineData("pr-42-2026071314151x")]
+    [InlineData("pr-42-20260713141516")]
     [InlineData("20260713141516-extra")]
     [InlineData("v1.2.3")]
-    public async Task Get_TagWithoutValidTrailingTimestamp_ReturnsTagWithNullDeployTime(string tag)
+    public async Task Get_TagWithoutValidTimestamp_ReturnsTagWithNullDeployTime(string tag)
     {
         // Arrange
         fixture.SetConfig("DEPLOY_IMAGE_TAG", tag);

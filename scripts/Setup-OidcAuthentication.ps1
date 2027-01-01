@@ -9,13 +9,10 @@
     workflows can authenticate to Azure without any stored secrets.
 
     The following federated credentials are created (idempotent - skips existing ones):
-      - techhub-environment-staging    repo:...:environment:staging
       - techhub-environment-production repo:...:environment:production
       - techhub-ref-main               repo:...:ref:refs/heads/main
 
-    The retired techhub-pull-request credential (repo:...:pull_request) is deleted if present: it let
-    a workflow on any same-repository PR branch log in to Azure. PR teardown now runs from main
-    through the staging environment, and both GitHub environments only accept runs from main.
+    Retired preview and pull-request credentials are deleted if present.
 
     After running this script, ensure no AZURE_CREDENTIALS secret exists in GitHub - it is not used.
 
@@ -108,11 +105,6 @@ Write-Host "Configuring federated credentials..." -ForegroundColor Cyan
 
 $credentials = @(
     @{
-        name        = 'techhub-environment-staging'
-        subject     = "repo:$GitHubRepo`:environment:staging"
-        description = 'PR preview deploy and teardown (pr-preview-deploy, pr-preview-teardown); staging only accepts runs from main'
-    },
-    @{
         name        = 'techhub-environment-production'
         subject     = "repo:$GitHubRepo`:environment:production"
         description = 'Production environment deployments (deploy-production); production only accepts runs from main'
@@ -120,11 +112,11 @@ $credentials = @(
     @{
         name        = 'techhub-ref-main'
         subject     = "repo:$GitHubRepo`:ref:refs/heads/main"
-        description = 'Scheduled jobs on main without a GitHub environment (teardown-all-pr-envs, renew)'
+        description = 'Scheduled certificate renewal workflow on main'
     }
 )
 
-$retiredCredentialNames = @('techhub-pull-request')
+$retiredCredentialNames = @('techhub-pull-request', 'techhub-environment-staging')
 
 # Fetch existing credentials once to avoid redundant API calls
 $existingOutput = az ad app federated-credential list --id $AppId -o json 2>&1

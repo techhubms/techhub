@@ -36,7 +36,7 @@ The authentication cookie has path `/`, so the browser sends it to public pages 
 
 ## Configuration
 
-Both the Web and API projects read from the `AzureAd` configuration section. When `AzureAd:ClientId` is empty, authentication is disabled. Outside Production (local dev without Entra, tests, PR previews) admin endpoints then allow all requests; in Production the `AdminOnly` policy denies every request and a startup error is logged, so a missing setting fails closed.
+Both the Web and API projects read from the `AzureAd` configuration section. When `AzureAd:ClientId` is empty, authentication is disabled. Outside Production (local development and tests) admin endpoints then allow all requests; in Production the `AdminOnly` policy denies every request and a startup error is logged, so a missing setting fails closed.
 
 ### Web app (`src/TechHub.Web/appsettings.json`)
 
@@ -139,7 +139,7 @@ The Bicep templates pass Azure AD configuration as App Service app settings:
 | `AzureAd__ClientCredentials__0__ManagedIdentityClientId` | Client ID of `id-techhub-prod`, read by `applications.bicep` | Web only |
 | `AzureAd__Scopes` | Plain app setting derived in `web.bicep` as `api://<client-id>/Admin.Access` | Web only |
 
-The tenant and client IDs are identifiers, not secrets, so they are committed in the parameter file. `readEnvironmentVariable()` in the parameter files is only used for the image tags and infrastructure inputs such as the PostgreSQL password and admin IPs. PR preview sites leave the AzureAd values empty, which disables admin authentication there.
+The tenant and client IDs are identifiers, not secrets, so they are committed in the parameter file. `readEnvironmentVariable()` in the parameter files is only used for the image tags and infrastructure inputs such as the PostgreSQL password and admin IPs.
 
 ## Implementation Reference
 

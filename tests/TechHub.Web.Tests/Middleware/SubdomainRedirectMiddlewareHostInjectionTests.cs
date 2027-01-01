@@ -160,7 +160,6 @@ public class SubdomainRedirectMiddlewareHostInjectionTests
                 ["SubdomainShortcuts:ai"] = "ai",
                 ["PrimaryHosts:0"] = "tech.xebia.ms",
                 ["PrimaryHosts:1"] = "tech.hub.ms",
-                ["PassthroughSubdomains:0"] = "staging-tech",
             })
             .Build();
 

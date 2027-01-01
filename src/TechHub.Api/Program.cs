@@ -98,9 +98,8 @@ builder.Services.Configure<ContentOptions>(builder.Configuration.GetSection("App
 var connectionString = builder.Configuration["Database:ConnectionString"]
     ?? throw new InvalidOperationException("Database:ConnectionString is required. Configure it in appsettings.json.");
 
-// When running with a managed identity (e.g. PR preview containers that use a per-PR
-// user-assigned identity), acquire PostgreSQL access tokens via DefaultAzureCredential
-// instead of a password. Set Database:UseEntraAuth=true to opt in.
+// When running with a managed identity, acquire PostgreSQL access tokens via
+// DefaultAzureCredential instead of a password. Set Database:UseEntraAuth=true to opt in.
 var useEntraAuth = builder.Configuration.GetValue<bool>("Database:UseEntraAuth");
 
 // Register NpgsqlDataSource as singleton — it manages the connection pool internally.
