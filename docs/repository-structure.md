@@ -136,6 +136,7 @@ PowerShell automation scripts for development, deployment, and maintenance. All 
   - Populates data in non-production environments
   - Requires PostgreSQL client tools and network access to the production database
 - **`Invoke-Sql.ps1`** - Runs a single SQL query against the local PostgreSQL container
+- **`Set-DatabaseLeastPrivilege.ps1`** - Checks, applies or rolls back the API's non-administrator role on the production PostgreSQL server
 - **`Setup-UserSecrets.ps1`** - Fills .NET user secrets for local development from Azure and the localhost Entra ID app registration
 - **`Fetch-VideoTranscripts.ps1`** - Backfills video transcripts with yt-dlp through the admin API
 

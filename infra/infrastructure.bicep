@@ -49,6 +49,12 @@ param postgresAdminLogin string = 'techhubadmin'
 @description('PostgreSQL administrator password')
 param postgresAdminPassword string = ''
 
+@description('Object ID of the Microsoft Entra group that administers PostgreSQL. The API identity is deliberately not an administrator.')
+param postgresEntraAdminGroupObjectId string
+
+@description('Display name of that group')
+param postgresEntraAdminGroupName string = 'techhub-db-admins'
+
 @description('Azure AI Foundry (OpenAI) resource name')
 param openAiName string = 'oai-techhub-prod'
 
@@ -118,11 +124,11 @@ resource resourceGroup 'Microsoft.Resources/resourceGroups@2024-03-01' = {
   tags: prodTags
 }
 
-// Managed identity name — shared between the identity resource, PostgreSQL Entra admin registration,
-// and the passwordless connection string so they always stay in sync.
+// Managed identity name — shared between the identity resource, the passwordless connection string
+// and the database role, so they always stay in sync.
 var prodIdentityName = 'id-techhub-prod'
 
-// Existing API identity (also PostgreSQL Entra administrator until the separate database transition).
+// API identity. Its database role is not an administrator (scripts/Set-DatabaseLeastPrivilege.ps1).
 module identity './modules/identity.bicep' = {
   scope: resourceGroup
   name: 'identity-${deploymentSuffix}'
@@ -268,8 +274,8 @@ module postgres './modules/postgres.bicep' = {
     // no NAT Gateway or public IP allowlisting needed for application traffic.
     privateEndpointSubnetId: network.outputs.privateEndpointsSubnetId
     privateDnsZoneId: network.outputs.postgresPrivateDnsZoneId
-    entraAdminObjectId: identity.outputs.identityPrincipalId
-    entraAdminName: prodIdentityName
+    entraAdminObjectId: postgresEntraAdminGroupObjectId
+    entraAdminName: postgresEntraAdminGroupName
     tags: prodTags
   }
 }

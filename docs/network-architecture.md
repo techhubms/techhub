@@ -207,10 +207,10 @@ Production has a permanent PostgreSQL Flexible Server in `rg-techhub-prod`.
   through the API, and its outbound subnet is denied by the database endpoint NSG.
 - **Admin** reaches PostgreSQL via IP-allowlisted public access
 
-> **Authentication**: The `id-techhub-prod` user-assigned managed identity is registered as the
-> Entra administrator on `psql-techhub-prod`. The API site sets `Database:UseEntraAuth=true`
-> and acquires Azure AD tokens at runtime via `DefaultAzureCredential` —
-> no password in the connection string or Key Vault.
+> **Authentication**: The API site sets `Database:UseEntraAuth=true` and acquires Entra tokens for
+> its `id-techhub-prod` managed identity at runtime via `DefaultAzureCredential` — no password in
+> the connection string or Key Vault. Its database role is not an administrator; the server's Entra
+> administrator is the `techhub-db-admins` group (see [database.md](database.md#database-roles)).
 >
 ## Azure Communication Services (ACS)
 
@@ -337,9 +337,8 @@ or references outside Resource Graph. If the identity was already
 deleted outside this workflow, an operator must identify its orphaned vault assignment separately.
 Phase 1 deletes `nsg-snet-private-endpoints` only when it has no subnet or NIC associations.
 Cleanup errors fail the deployment and can be retried. Deploy mode in both phases requires Azure CLI
-and Azure PowerShell to target the same tenant and subscription, and cleanup is scoped to that target. PostgreSQL still uses the API identity as its Entra administrator and still permits
-password authentication for restore and emergency administration; its staged hardening is
-reserved for a separate PR.
+and Azure PowerShell to target the same tenant and subscription, and cleanup is scoped to that target. PostgreSQL still permits
+password authentication for restore and emergency administration.
 
 ## Implementation Reference
 

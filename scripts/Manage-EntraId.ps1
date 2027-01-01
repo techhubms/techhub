@@ -395,7 +395,6 @@ if ($isNewApp) {
 if ($isProduction) {
     $identityName = 'id-techhub-web-prod'
     $identityResourceGroup = 'rg-techhub-prod'
-    # Keep the previous credential until the Web identity switch has succeeded.
     $trustName = 'techhub-web-identity-v2'
     $trustIssuer = "https://login.microsoftonline.com/$tenantId/v2.0"
     $trustAudience = 'api://AzureADTokenExchange'

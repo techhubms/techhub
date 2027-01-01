@@ -48,10 +48,10 @@ param privateEndpointSubnetId string = ''
 @description('Private DNS zone ID for privatelink.postgres.database.azure.com. The private endpoint is only created when both this and privateEndpointSubnetId are non-empty; supplying only one silently skips creation.')
 param privateDnsZoneId string = ''
 
-@description('Entra (AAD) object ID of the principal to register as the Active Directory administrator. Leave empty to skip Entra admin setup.')
+@description('Object ID of the Microsoft Entra group that administers PostgreSQL for operations (dumps, role management). Applications are not administrators.')
 param entraAdminObjectId string = ''
 
-@description('Display name of the Entra (AAD) administrator principal (e.g. managed identity name). Required when entraAdminObjectId is provided.')
+@description('Display name of that group. Required when entraAdminObjectId is provided.')
 param entraAdminName string = ''
 
 @description('Tags applied to the PostgreSQL server')
@@ -71,10 +71,9 @@ resource postgresServer 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' =
     administratorLogin: administratorLogin
     administratorLoginPassword: administratorLoginPassword
     authConfig: {
-      // Enable both password (for infrastructure management) and Entra ID auth.
-      // Applications use Entra tokens (Database:UseEntraAuth=true); password remains
-      // available for admin access and emergency scenarios.
-      activeDirectoryAuth: !empty(entraAdminObjectId) ? 'Enabled' : 'Disabled'
+      // Entra ID authentication is how the applications sign in (Database:UseEntraAuth=true);
+      // password authentication remains available for admin access and emergency scenarios.
+      activeDirectoryAuth: 'Enabled'
       passwordAuth: 'Enabled'
     }
     dataEncryption: {
@@ -155,9 +154,9 @@ resource adminFirewallRules 'Microsoft.DBforPostgreSQL/flexibleServers/firewallR
   }
 }]
 
-// Entra ID (AAD) administrator for the PostgreSQL server.
-// When set, applications can authenticate with a managed identity token instead of a password.
-// The entraAdminObjectId is the AAD object ID of the principal (e.g. a user-assigned managed identity).
+// Entra ID (AAD) administrator for the PostgreSQL server: an operations group, not an application.
+// Application roles are managed in the database by scripts/Set-DatabaseLeastPrivilege.ps1.
+// Never delete an application's administrator entry in Azure: Azure implements that as DROP ROLE.
 // dependsOn firewall rules: ensures the server has finished applying network changes before we
 // attempt the Entra admin operation — avoids AadAuthOperationCannotBePerformedWhenServerIsNotAccessible
 // which occurs when the server is still in 'Updating' state after the parent resource update.
@@ -167,7 +166,7 @@ resource entraAdmin 'Microsoft.DBforPostgreSQL/flexibleServers/administrators@20
   name: entraAdminObjectId
   properties: {
     principalName: entraAdminName
-    principalType: 'ServicePrincipal'
+    principalType: 'Group'
     tenantId: subscription().tenantId
   }
   dependsOn: [adminFirewallRules]
