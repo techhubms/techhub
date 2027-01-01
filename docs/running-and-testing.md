@@ -38,7 +38,7 @@ There are many parameters you can give to tweak the behavior. You can combine al
 | `Run -TestProject powershell` | Run only the **PowerShell** (Pester) tests. Aliases: `pester`, `scripts`. |
 | `Run -TestName Filter` | Run only individual test methods containing "Filter". |
 | `Run -TestProject E2E -TestName BackNav -RepeatTests 5` | Build once, start servers once, then run the matching E2E test 5 times in a row (useful for flaky test investigation). |
-| `Run -TestProject E2E -NetworkProfile slow3g` | Run all E2E tests with Slow 3G throttling (sets `E2E_NETWORK_THROTTLE`, clears it when done). Profiles: `fast3g`, `slow3g`, `regular4g`, `ci` (CPU throttle only), `wan` (150 ms latency, closest to PR preview conditions). |
+| `Run -TestProject E2E -NetworkProfile slow3g` | Run all E2E tests with Slow 3G throttling (sets `E2E_NETWORK_THROTTLE`, clears it when done). Profiles: `fast3g`, `slow3g`, `regular4g`, `ci` (CPU throttle only), `wan` (150 ms latency to simulate a remote deployment). |
 | `Run -TestProject E2E -TestName BackNav -NetworkProfile slow3g -RepeatTests 5` | Combine network profile + repeat for targeted flaky-test investigation. |
 | `Run -Docker` | Run ALL services (API + Web + PostgreSQL + Aspire Dashboard) via docker compose containers (production-like). |
 | `Run -BuildOnly` | Build only, then exit (no tests, no servers). |

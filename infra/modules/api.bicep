@@ -44,15 +44,6 @@ param aiCategorizationEndpoint string = ''
 @description('Model settings per AI pipeline step, keyed by profile name (Classification, Rewrite, RoundupNewsWriter, RoundupMetadata, TimelineExtraction). Each value has deploymentName, reasoningEffort (empty to omit) and serviceTier (default or flex).')
 param aiProfiles object = {}
 
-@description('Whether scheduled content processing is enabled for this API app.')
-param contentProcessorEnabled bool = true
-
-@description('Whether scheduled roundup generation is enabled for this API app.')
-param roundupGeneratorEnabled bool = true
-
-@description('Whether scheduled newsletter delivery is enabled for this API app.')
-param newsletterScheduledSendEnabled bool = true
-
 @description('Key Vault secret name for Newsletter ACS endpoint URL. Leave empty to disable.')
 param acsEndpointSecretName string = ''
 
@@ -61,9 +52,6 @@ param acsSenderAddressSecretName string = ''
 
 @description('Key Vault secret name for Newsletter__UnsubscribeSecret. Leave empty to disable Key Vault binding.')
 param newsletterUnsubscribeSecretName string = ''
-
-@description('ASPNETCORE_ENVIRONMENT value. Use "Staging" for PR preview environments.')
-param aspNetCoreEnvironment string = 'Production'
 
 @description('Tags applied to the API app')
 param tags object = {}
@@ -116,7 +104,7 @@ var newsletterSenderEnvVars = hasAcsSenderAddress
 var staticEnvVars = [
   {
     name: 'ASPNETCORE_ENVIRONMENT'
-    value: aspNetCoreEnvironment
+    value: 'Production'
   }
   {
     // 1-9: higher makes the GC compact more often and keep the heap smaller, at the cost of CPU.
@@ -181,15 +169,15 @@ var staticEnvVars = [
   }
   {
     name: 'ContentProcessor__Enabled'
-    value: contentProcessorEnabled ? 'true' : 'false'
+    value: 'true'
   }
   {
     name: 'RoundupGenerator__Enabled'
-    value: roundupGeneratorEnabled ? 'true' : 'false'
+    value: 'true'
   }
   {
     name: 'Newsletter__ScheduledSendEnabled'
-    value: newsletterScheduledSendEnabled ? 'true' : 'false'
+    value: 'true'
   }
   {
     // Container listens on 8080 — tells the App Service container host which port to route to.

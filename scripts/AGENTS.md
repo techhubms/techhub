@@ -86,22 +86,16 @@ See [docs/repository-structure.md](../docs/repository-structure.md) for the comp
 - **Deploy-Applications.ps1**: Phase 2 Bicep deployment (API + Web App Service sites, declarative). Requires `-ImageTag`. Used when infra/scripts changed.
 - **Build-Images.ps1**: Docker build + push to ghcr.io. Supports `-SkipPush` for local testing. Used by CI build-and-push jobs.
 - **Deploy-Application.ps1**: `az webapp config set` with health checks, smoke tests, and auto-rollback. Requires `-Tag`. Used for **fast code-only deploys** (skips full Bicep evaluation).
-- **Wait-ForLiveVersion.ps1**: Post-deploy gate. Polls the Web `/version` endpoint for the expected tag, then runs smoke tests. Called by `Deploy-Application.ps1` and `Deploy-PrPreview.ps1`.
+- **Wait-ForLiveVersion.ps1**: Post-deploy gate. Polls the Web `/version` endpoint for the expected tag, then runs smoke tests. Called by `Deploy-Application.ps1`.
 - **Add-AppInsightsAnnotation.ps1**: Creates an Application Insights release annotation. Called by `cd.yml` after a production deploy.
-- **Deploy-PrPreview.ps1**: PR preview environment lifecycle (deploy/teardown). Creates PITR clone of prod PostgreSQL in prod RG. Uses ghcr.io images + `pr-applications.bicep` (shared PR App Service Plan).
-- **Teardown-PrEnvironments.ps1**: Finds all active PR previews (sites and PostgreSQL servers) and tears them down via `Deploy-PrPreview.ps1`. Supports `-DryRun`. Used by the nightly workflow.
 
 ### Identity, secrets, and certificates
 
-- **Manage-EntraId.ps1**: Creates the Entra ID app registration and rotates its secret (localhost, staging) or lets it trust the managed identity (production). See [docs/admin-authentication.md](../docs/admin-authentication.md).
+- **Manage-EntraId.ps1**: Creates the Entra ID app registration (localhost, production) and lets the production one trust the managed identity. See [docs/admin-authentication.md](../docs/admin-authentication.md).
 - **Assign-AdminUsers.ps1**: Idempotently assigns the admin users to the Entra ID enterprise app. The user list is in the script.
 - **Setup-OidcAuthentication.ps1**: Configures GitHub Actions OIDC federated credentials and the repository variables.
 - **Sync-KeyVaultSecrets.ps1**: Writes application secrets from environment variables to Key Vault. Called by `Deploy-Infrastructure.ps1`.
 - **Renew-WildcardCertificates.ps1**: Renews the Let's Encrypt wildcard certificates and redeploys `wildcardCert.bicep`. See [docs/wildcard-certificates.md](../docs/wildcard-certificates.md).
-
-### Legacy (one-off)
-
-- **Migrate-KeyVaultSecrets.ps1**: One-time copy of secrets from `kv-techhub-shared` to `kv-techhub-prod`. Only relevant to the old shared-resource-group setup.
 
 ### CD Pipeline Deployment Strategy
 

@@ -30,9 +30,6 @@ param addressSpacePrefix string = '10.2.0.0/16'
 @description('App Service Regional VNet Integration subnet prefix')
 param appServiceSubnetPrefix string = '10.2.0.0/23'
 
-@description('PR-preview App Service Regional VNet Integration subnet prefix')
-param appServicePrSubnetPrefix string = '10.2.4.0/23'
-
 @description('Private endpoints subnet prefix')
 param privateEndpointsSubnetPrefix string = '10.2.2.0/27'
 
@@ -143,7 +140,6 @@ module network './modules/network.bicep' = {
     vnetName: vnetName
     addressSpacePrefix: addressSpacePrefix
     appServiceSubnetPrefix: appServiceSubnetPrefix
-    appServicePrSubnetPrefix: appServicePrSubnetPrefix
     privateEndpointsSubnetPrefix: privateEndpointsSubnetPrefix
     tags: prodTags
   }
@@ -175,8 +171,7 @@ module keyVault './modules/keyVault.bicep' = {
     vaultName: keyVaultName
     logAnalyticsWorkspaceId: monitoring.outputs.logAnalyticsWorkspaceId
     adminIpAddresses: adminIpList
-    // PR previews resolve Key Vault references too, from their own subnet.
-    allowedSubnetIds: [network.outputs.appServiceSubnetId, network.outputs.appServicePrSubnetId]
+    allowedSubnetIds: [network.outputs.appServiceSubnetId]
     tags: prodTags
   }
 }
@@ -207,13 +202,6 @@ module appServicePlan './modules/appServicePlan.bicep' = {
   }
 }
 
-// The PR-preview App Service Plan (asp-techhub-pr) is deliberately NOT created here. Unlike the
-// production Plan, it is fully ephemeral — Deploy-PrPreview.ps1 creates it on first PR preview
-// deploy and deletes it once the last PR preview site is torn down, so it never bills while no
-// PR previews are active. Its dedicated subnet (snet-app-service-pr) is still created here and
-// persists regardless, since Regional VNet Integration subnet delegation is independent of any
-// specific Plan resource — see docs/network-architecture.md.
-
 // Grant Key Vault Secrets User to the managed identity on the prod Key Vault
 module kvSecretsUserRole './modules/kvSecretsUserRole.bicep' = {
   scope: resourceGroup
@@ -221,33 +209,6 @@ module kvSecretsUserRole './modules/kvSecretsUserRole.bicep' = {
   params: {
     keyVaultName: keyVaultName
     principalId: identity.outputs.identityPrincipalId
-  }
-  dependsOn: [keyVault]
-}
-
-// Shared managed identity for PR preview App Service sites.
-// All PR environments reuse this single identity — no per-PR identity lifecycle needed.
-// infrastructure.bicep owns this resource; Deploy-PrPreview.ps1 only reads it.
-var prIdentityName = 'id-techhub-pr'
-
-module prIdentity './modules/identity.bicep' = {
-  scope: resourceGroup
-  name: 'pr-identity-${deploymentSuffix}'
-  params: {
-    location: location
-    identityName: prIdentityName
-    tags: union(commonTags, { env: 'pr' })
-  }
-}
-
-// Grant Key Vault Secrets User to the shared PR identity so PR App Service sites can
-// resolve the ghcr-token KV secret reference for image pull authentication.
-module kvSecretsUserRolePr './modules/kvSecretsUserRole.bicep' = {
-  scope: resourceGroup
-  name: 'kvSecretsUserRole-pr-${deploymentSuffix}'
-  params: {
-    keyVaultName: keyVaultName
-    principalId: prIdentity.outputs.identityPrincipalId
   }
   dependsOn: [keyVault]
 }

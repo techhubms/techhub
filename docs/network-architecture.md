@@ -24,14 +24,6 @@ Prod VNet — vnet-techhub-prod (10.2.0.0/16) [rg-techhub-prod]
     │    └── app-techhub-api-prod   — IP-restricted to the Web site's VNet-integration outbound
     │            address only; NOT reachable from the internet (Web calls API over the VNet)
     │
-    ├── snet-app-service-pr (10.2.4.0/23) — Regional VNet Integration for asp-techhub-pr,
-    │    │                                   the shared PR-preview App Service Plan
-    │    │
-    │    └── app-techhub-{api,web}-pr-{N} — same public/VNet-restricted split as prod, per PR
-    │
-    │    Both App Service subnets reach kv-techhub-prod over the Microsoft.KeyVault service endpoint;
-    │    snet-app-service also reaches oai-techhub-prod over Microsoft.CognitiveServices
-    │
     └── snet-private-endpoints (10.2.2.0/27) — private endpoint NICs only
          │
          └── pe-psql-techhub-prod → psql-techhub-prod
@@ -43,20 +35,12 @@ Prod VNet — vnet-techhub-prod (10.2.0.0/16) [rg-techhub-prod]
 
 | VNet | CIDR | Resource Group | Purpose |
 |------|------|----------------|---------|
-| `vnet-techhub-prod` | `10.2.0.0/16` | `rg-techhub-prod` | App Service VNet integration + private endpoints (prod + PR previews) |
+| `vnet-techhub-prod` | `10.2.0.0/16` | `rg-techhub-prod` | Production App Service VNet integration + private endpoints |
 
 There are three subnets:
 
 - `snet-app-service` (`10.2.0.0/23`), delegated to `Microsoft.Web/serverFarms` — Regional VNet
   Integration for the production App Service Plan (`asp-techhub-prod`)
-- `snet-app-service-pr` (`10.2.4.0/23`), delegated to `Microsoft.Web/serverFarms` — Regional VNet
-  Integration for the shared PR-preview App Service Plan (`asp-techhub-pr`). Regional VNet
-  Integration is strictly 1 subnet : 1 App Service Plan, so the PR-preview Plan needs its own
-  dedicated subnet. Unlike the subnet (created once by `infrastructure.bicep` and persistent),
-  the Plan itself is ephemeral — `scripts/Deploy-PrPreview.ps1` creates it on the first PR
-  preview deploy and deletes it once the last PR preview site is torn down, so it never bills
-  while no PR previews are active. Subnet delegation is independent of any specific Plan
-  resource, so recreating the Plan later re-integrates with the same subnet without issue.
 - `snet-private-endpoints` (`10.2.2.0/27`), hosts the PostgreSQL private endpoint NICs —
   private endpoints cannot share a subnet delegated to
   `Microsoft.Web/serverFarms`
@@ -99,18 +83,18 @@ Admin access to Azure resources is controlled via per-resource IP firewall rules
 
 ### App Service Publishing and Diagnostics
 
-Both API and Web apps deny all SCM/Kudu traffic with rules independent of application ingress.
-This applies to production and PR previews. SCM and FTP basic publishing authentication are
-disabled, and FTP/FTPS is disabled. No additional private endpoints are provisioned.
+Both production API and Web apps deny all SCM/Kudu traffic with rules independent of application
+ingress. SCM and FTP basic publishing authentication are disabled, and FTP/FTPS is disabled. No
+additional private endpoints are provisioned.
 
 GitHub Actions uses OIDC-authenticated Azure Resource Manager deployments and container image
 updates, not Kudu uploads or publish profiles, so deployment does not require SCM access.
 The public Web endpoint and the API's subnet-restricted application endpoint are unchanged.
 
 Kudu console, App Service SSH, and SCM-based log streaming are unavailable, including from
-admin IPs. PR deployment failures report site state and recent management activity instead
-of container log streams. Management activity does not include container stdout or startup
-logs. Production application telemetry remains available through Application Insights and
+admin IPs. Application deployment failures report site state and recent management activity
+instead of container log streams. Management activity does not include container stdout or
+startup logs. Production application telemetry remains available through Application Insights and
 Log Analytics, and the production sites send their App Service platform logs
 (`AppServicePlatformLogs`: container start, stop and exit codes such as 137 for out of memory)
 to the Log Analytics workspace, so container restarts can be investigated without SCM access.
@@ -127,7 +111,7 @@ The production Key Vault (`kv-techhub-prod`) stores:
 - Newsletter ACS endpoint URL (`techhub-prod-newsletter-acs-endpoint`) — written automatically by `Sync-KeyVaultSecrets.ps1` from infra deployment outputs
 - Newsletter ACS sender address (`techhub-prod-acs-sender-address`) — written directly by Bicep from the ACS domain output
 - Newsletter unsubscribe HMAC key (`techhub-prod-newsletter-unsubscribe-secret`) for signing unsubscribe/confirm links
-- E2E rate-limit bypass token (`techhub-prod-e2e-bypass-token`), read by the Web app (production and PR previews) so the E2E suite is not throttled by the per-IP rate limiter
+- E2E rate-limit bypass token (`techhub-prod-e2e-bypass-token`), read by the production Web app so E2E tests are not throttled by the per-IP rate limiter
 
 Security:
 
@@ -137,8 +121,8 @@ Security:
   runs outside the customer's VNet and can only reach the public endpoint. With `bypass: 'None'`
   the import fails with a generic "does not have access" error. RBAC is enforced either way.
   `Renew-WildcardCertificates.ps1` also adds and removes a temporary IP rule for the machine it runs on.
-- **Service endpoint**: `Microsoft.KeyVault` on both App Service subnets (PR previews read the
-  registry token too). See [Service Endpoints Instead of Private Endpoints](#service-endpoints-instead-of-private-endpoints)
+- **Service endpoint**: `Microsoft.KeyVault` on `snet-app-service`. See
+  [Service Endpoints Instead of Private Endpoints](#service-endpoints-instead-of-private-endpoints)
 - **Authorization**: RBAC (Key Vault Administrator role for admins; Key Vault Secrets User for
   the managed identity used by App Service sites)
 
@@ -165,15 +149,12 @@ See [wildcard-certificates.md](wildcard-certificates.md) for details.
 
 ## PostgreSQL
 
-Production has a permanent PostgreSQL Flexible Server. PR environments get ephemeral servers
-created via PITR from the production backup — both in `rg-techhub-prod`.
+Production has a permanent PostgreSQL Flexible Server in `rg-techhub-prod`.
 
 - **Production**: `psql-techhub-prod` — permanent, public access with firewall rules; both password auth (for admin/emergency use) and Entra ID auth enabled
-- **PR environments**: `psql-techhub-pr-{N}` — ephemeral, created via Point-in-Time Restore; Entra-only auth
 - **Public access**: Enabled with firewall rules for admin IPs only
-- **Private endpoint**: `pe-psql-techhub-prod` (and `pe-psql-techhub-pr-{N}` for PR servers) in
-  `snet-private-endpoints`, resolved via the `privatelink.postgres.database.azure.com` Private
-  DNS Zone linked to the VNet
+- **Private endpoint**: `pe-psql-techhub-prod` in `snet-private-endpoints`, resolved via the
+  `privatelink.postgres.database.azure.com` Private DNS Zone linked to the VNet
 - **App Service sites** reach PostgreSQL over the **private endpoint** — traffic stays on the VNet
   and never touches the public internet. This replaced a NAT Gateway (`natgw-techhub-prod`) that
   previously gave the compute layer a single stable outbound public IP for firewall allowlisting;
@@ -185,11 +166,6 @@ created via PITR from the production backup — both in `rg-techhub-prod`.
 > and acquires Azure AD tokens at runtime via `DefaultAzureCredential` —
 > no password in the connection string or Key Vault.
 >
-> **PR isolation**: All PR environments share one managed identity (`id-techhub-pr`), created
-> once by `infrastructure.bicep` and registered as the Entra admin on each ephemeral PITR server.
-> A PR site cannot authenticate against `psql-techhub-prod` because that server's Entra
-> admin is `id-techhub-prod` — a completely separate identity. No shared credentials exist.
-
 ## Azure Communication Services (ACS)
 
 The production ACS account (`acs-techhub-prod`) and email service (`eml-techhub-prod`) handle
@@ -226,8 +202,7 @@ firewall that denies everything except the production App Service subnet and adm
 - **Public access**: Enabled, but the firewall denies everything except the production App Service
   subnet (`networkAcls.virtualNetworkRules`) and admin IPs (`networkAcls.ipRules`); `bypass: 'None'`
   (no trusted Microsoft services bypass)
-- **Service endpoint**: `Microsoft.CognitiveServices` on `snet-app-service`. PR previews have no
-  access: AI categorization is off there
+- **Service endpoint**: `Microsoft.CognitiveServices` on `snet-app-service`
 - **Authentication**: RBAC — `Cognitive Services OpenAI User` role (`5e0bd9bd-7b93-4f28-af87-19fc36ad61bd`)
   assigned to `id-techhub-prod`. No API key is used; the application acquires an Entra token with
   `DefaultAzureCredential` and the `https://cognitiveservices.azure.com/.default` scope.
@@ -274,16 +249,12 @@ PostgreSQL.
 ## Deploy Order
 
 1. **Phase 1 - infrastructure** (`infrastructure.bicep` via `Deploy-Infrastructure.ps1`, in `rg-techhub-prod`):
-   VNet (including the PR-preview subnet), monitoring, Key Vault, AI Foundry, the production App Service Plan
+   VNet, monitoring, Key Vault, AI Foundry, the production App Service Plan
    (`asp-techhub-prod`), managed identities and RBAC, PostgreSQL, ACS and the email domain, action group,
    alerts, ACME DNS zone, budget, and policy. No application sites.
 2. **Phase 2 - applications** (`applications.bicep` via `Deploy-Applications.ps1`): API and Web App Service
    sites with custom domains bound to the wildcard certificates. Standalone, it reads secrets from Key Vault.
 3. **Wildcard certificates** (`wildcardCert.bicep`): deployed standalone by `Renew-WildcardCertificates.ps1`.
-4. **PR previews** (`pr-applications.bicep` via `Deploy-PrPreview.ps1`): creates the ephemeral PR-preview
-   App Service Plan (`asp-techhub-pr`), the per-PR sites, and the per-PR PostgreSQL server, and deletes them on teardown.
-   `infrastructure.bicep` deliberately does not create `asp-techhub-pr`.
-
 No shared or staging resource groups. Everything lives in `rg-techhub-prod`.
 
 ## Implementation Reference

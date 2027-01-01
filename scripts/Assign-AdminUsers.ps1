@@ -19,7 +19,7 @@
 
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('localhost', 'staging', 'production')]
+    [ValidateSet('localhost', 'production')]
     [string]$Environment
 )
 
@@ -66,7 +66,6 @@ function Write-Fail {
 
 $displayName = switch ($Environment) {
     'localhost'  { 'TechHub Local Dev' }
-    'staging'    { 'TechHub Staging' }
     'production' { 'TechHub Production' }
 }
 

@@ -13,12 +13,6 @@ param appServiceSubnetName string = 'snet-app-service'
 @description('App Service Regional VNet Integration subnet prefix')
 param appServiceSubnetPrefix string = '10.0.0.0/23'
 
-@description('PR-preview App Service Plan Regional VNet Integration subnet name. Shared by all PR preview sites, which sit on their own dedicated App Service Plan (kept separate from production to avoid PR traffic ever affecting prod memory/CPU).')
-param appServicePrSubnetName string = 'snet-app-service-pr'
-
-@description('PR-preview App Service Plan Regional VNet Integration subnet prefix')
-param appServicePrSubnetPrefix string = '10.0.4.0/23'
-
 @description('Private endpoints subnet name')
 param privateEndpointsSubnetName string = 'snet-private-endpoints'
 
@@ -73,33 +67,6 @@ resource vnet 'Microsoft.Network/virtualNetworks@2025-01-01' = {
         }
       }
       {
-        // Regional VNet Integration is strictly 1 subnet : 1 App Service Plan — the
-        // PR-preview Plan (a separate Plan from production, see infrastructure.bicep) needs
-        // its own dedicated subnet even though it is deployed and reused persistently
-        // (not created/torn down per PR).
-        name: appServicePrSubnetName
-        properties: {
-          addressPrefix: appServicePrSubnetPrefix
-          delegations: [
-            {
-              name: 'Microsoft.Web.serverFarms'
-              properties: {
-                serviceName: 'Microsoft.Web/serverFarms'
-              }
-            }
-          ]
-          // PR previews read the registry token from Key Vault; AI categorization is off there.
-          serviceEndpoints: [
-            {
-              service: 'Microsoft.Web'
-            }
-            {
-              service: 'Microsoft.KeyVault'
-            }
-          ]
-        }
-      }
-      {
         name: privateEndpointsSubnetName
         properties: {
           addressPrefix: privateEndpointsSubnetPrefix
@@ -137,6 +104,5 @@ resource postgresPrivateDnsZoneVnetLink 'Microsoft.Network/privateDnsZones/virtu
 output vnetId string = vnet.id
 output vnetName string = vnet.name
 output appServiceSubnetId string = filter(vnet.properties.subnets, s => s.name == appServiceSubnetName)[0].id
-output appServicePrSubnetId string = filter(vnet.properties.subnets, s => s.name == appServicePrSubnetName)[0].id
 output privateEndpointsSubnetId string = filter(vnet.properties.subnets, s => s.name == privateEndpointsSubnetName)[0].id
 output postgresPrivateDnsZoneId string = postgresPrivateDnsZone.id

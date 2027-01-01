@@ -70,7 +70,7 @@ Options live under the `Newsletter` section ([NewsletterOptions.cs](../src/TechH
 | `UnsubscribeSecret` | empty | HMAC key for all tokens. Stored as a secret, not in appsettings. |
 | `AdminReportEmailAddress` | set in appsettings | Recipient of the admin status report. Empty disables it. |
 
-Scheduled runs need both `ScheduledSendEnabled` and the `Newsletter` row in `background_job_settings` (toggled on `/admin/settings`). PR previews set `ScheduledSendEnabled` to false so a restored production database never emails real subscribers. Manual admin triggers bypass both gates.
+Scheduled runs need both `ScheduledSendEnabled` and the `Newsletter` row in `background_job_settings` (toggled on `/admin/settings`). Manual admin triggers bypass both gates.
 
 ## Data Model
 

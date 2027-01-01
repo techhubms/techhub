@@ -99,6 +99,7 @@ public class SubdomainRedirectMiddlewareTests
     [InlineData("unknown.xebia.ms", "https://tech.xebia.ms/")]
     [InlineData("random.hub.ms", "https://tech.hub.ms/")]
     [InlineData("test.xebia.ms", "https://tech.xebia.ms/")]
+    [InlineData("staging-tech.hub.ms", "https://tech.hub.ms/")]
     public async Task UnknownSubdomain_RedirectsToPrimaryHostHomepage(string host, string expectedRedirect)
     {
         // Arrange
@@ -269,51 +270,6 @@ public class SubdomainRedirectMiddlewareTests
         context.Response.Headers.Location.ToString().Should().Be(expectedRedirectBase);
     }
 
-    [Theory]
-    [InlineData("staging-tech.hub.ms")]
-    [InlineData("STAGING-TECH.HUB.MS")]
-    [InlineData("staging-tech.xebia.ms")]
-    public async Task PassthroughSubdomain_PassesThrough(string host)
-    {
-        // Arrange
-        var (middleware, context, nextCalled) = CreateMiddleware(host);
-
-        // Act
-        await middleware.InvokeAsync(context);
-
-        // Assert
-        nextCalled().Should().BeTrue("middleware should pass through for passthrough subdomains");
-        context.Response.StatusCode.Should().NotBe(StatusCodes.Status301MovedPermanently);
-    }
-
-    [Fact]
-    public async Task PassthroughSubdomain_PreservesPathAndQueryString()
-    {
-        // Arrange
-        var (middleware, context, nextCalled) = CreateMiddleware("staging-tech.hub.ms", path: "/some/page", queryString: "?q=test");
-
-        // Act
-        await middleware.InvokeAsync(context);
-
-        // Assert
-        nextCalled().Should().BeTrue("middleware should pass through for passthrough subdomains");
-        context.Response.StatusCode.Should().NotBe(StatusCodes.Status301MovedPermanently);
-    }
-
-    [Fact]
-    public async Task PassthroughSubdomain_TakesPriorityOverUnknownRedirect()
-    {
-        // Arrange — staging-tech is not a shortcut, but IS a passthrough; should NOT redirect
-        var (middleware, context, nextCalled) = CreateMiddleware("staging-tech.hub.ms");
-
-        // Act
-        await middleware.InvokeAsync(context);
-
-        // Assert
-        nextCalled().Should().BeTrue("passthrough subdomains should not redirect even though they're not shortcuts");
-        context.Response.Headers.Location.ToString().Should().BeEmpty();
-    }
-
     private static (SubdomainRedirectMiddleware middleware, HttpContext context, Func<bool> nextCalled) CreateMiddleware(
         string host,
         string path = "/",
@@ -339,8 +295,7 @@ public class SubdomainRedirectMiddlewareTests
             ["SubdomainShortcuts:security"] = "security",
             ["SubdomainShortcuts:sec"] = "security",
             ["PrimaryHosts:0"] = "tech.xebia.ms",
-            ["PrimaryHosts:1"] = "tech.hub.ms",
-            ["PassthroughSubdomains:0"] = "staging-tech"
+            ["PrimaryHosts:1"] = "tech.hub.ms"
         };
 
         var configuration = new ConfigurationBuilder()

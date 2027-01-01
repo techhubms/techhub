@@ -198,8 +198,7 @@ public sealed class NewsletterBackgroundService : BackgroundService
     private async Task<bool> IsEnabledAsync(CancellationToken ct)
     {
         // If disabled via environment variable (Newsletter__ScheduledSendEnabled=false), skip the
-        // database round-trip. This is the mechanism used in PR preview environments to prevent
-        // scheduled runs on a PITR-restored database where the setting is enabled=true.
+        // database round-trip because scheduled sending is already disabled.
         // Manual admin-triggered runs bypass this method entirely and always execute.
         if (!_options.ScheduledSendEnabled)
         {

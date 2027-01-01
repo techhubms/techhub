@@ -6,8 +6,8 @@ Tech Hub uses three complementary telemetry systems: Application Insights for pr
 
 | System | Scope | Environment | What It Captures |
 |--------|-------|-------------|------------------|
-| Application Insights (server) | API + Web backends | Staging, Production | Requests, dependencies, exceptions, traces, metrics, live metrics |
-| Application Insights (browser) | Web frontend (client) | Staging, Production | Page views, browser exceptions, client-side performance |
+| Application Insights (server) | API + Web backends | Production | Requests, dependencies, exceptions, traces, metrics, live metrics |
+| Application Insights (browser) | Web frontend (client) | Production | Page views, browser exceptions, client-side performance |
 | Google Analytics 4 | Web frontend (client) | Any non-Development environment where a measurement ID is configured (Production) | User behavior, page views, traffic analytics |
 | Aspire Dashboard | API + Web backends | Development | Distributed traces, structured logs, metrics (via OTLP) |
 
@@ -54,7 +54,6 @@ The browser SDK excludes Chrome's deprecated `unload` event. This avoids its per
 | Environment | Server Telemetry | Browser SDK |
 |-------------|-----------------|-------------|
 | Development | No (no connection string) | No |
-| Staging | Yes | Yes |
 | Production | Yes | Yes |
 
 ### Application Map
@@ -192,7 +191,7 @@ Only 404 and 405 are suppressed. Codes with real diagnostic value are retained:
 
 ## Google Analytics
 
-GA4 is active in Production only. The measurement ID is supplied through the `GoogleAnalytics__MeasurementId` environment variable, set by the Bicep deployment (`infra/modules/web.bicep`), and is left empty for PR previews so preview traffic never reaches GA reports. See [google-analytics.md](google-analytics.md) for the configuration details.
+GA4 is active in Production only. The measurement ID is supplied through the `GoogleAnalytics__MeasurementId` environment variable set by the Bicep deployment (`infra/modules/web.bicep`). See [google-analytics.md](google-analytics.md) for the configuration details.
 
 ## File Logging
 
@@ -233,7 +232,7 @@ The MCP server at `/mcp` emits two kinds of signals, both exported through the r
 
 | Variable | Purpose | Where Set |
 |----------|---------|-----------|
-| `APPLICATIONINSIGHTS_CONNECTION_STRING` | Enables Azure Monitor exporter | Bicep (staging/prod), not set locally |
+| `APPLICATIONINSIGHTS_CONNECTION_STRING` | Enables Azure Monitor exporter | Bicep (production), not set locally |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Enables OTLP exporter for Aspire Dashboard | Aspire AppHost (auto), docker-compose |
 | `OTEL_SERVICE_NAME` | Cloud role name in Application Insights / service name in Aspire | Bicep, docker-compose, Aspire AppHost (auto) |
 | `OTEL_DOTNET_AZURE_MONITOR_ENABLE_RESOURCE_METRICS` | Set to `false` to leave out the `_APPRESOURCEPREVIEW_` metric | Bicep |

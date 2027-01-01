@@ -500,7 +500,7 @@ function Run {
           slow3g     = Slow 3G (400 Kbps down, 400ms latency)
           regular4g  = Regular 4G (4 Mbps down, 20ms latency)
           ci         = CI runner conditions (CPU throttle only, no network throttle)
-          wan        = Remote deployment latency (150ms latency, unlimited bandwidth) — closest to PR preview E2E
+          wan        = Remote deployment latency (150ms latency, unlimited bandwidth)
         Only applies to E2E tests. Has no effect on unit/integration tests.
 
     .EXAMPLE

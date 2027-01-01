@@ -152,19 +152,16 @@ PowerShell automation scripts for development, deployment, and maintenance. All 
 - **`Deploy-Application.ps1`** - Fast image-only update via `az webapp config set`
   - Smoke tests and automatic rollback
   - Requires `-Tag`; used for code-only deploys (skips full Bicep evaluation)
-- **`Deploy-PrPreview.ps1`** - Deploys or tears down a PR preview environment (`deploy` or `teardown`)
-- **`Teardown-PrEnvironments.ps1`** - Tears down all active PR preview environments (used by the nightly workflow)
 - **`Wait-ForLiveVersion.ps1`** - Post-deploy gate that polls the Web `/version` endpoint, then runs smoke tests
 - **`Add-AppInsightsAnnotation.ps1`** - Creates an Application Insights release annotation after a production deploy
 
 #### Identity, secrets, and certificates
 
-- **`Manage-EntraId.ps1`** - Creates the Entra ID app registration and rotates its secret (localhost, staging) or lets it trust the managed identity (production)
+- **`Manage-EntraId.ps1`** - Creates the Entra ID app registration (localhost, production) and lets the production one trust the managed identity
 - **`Assign-AdminUsers.ps1`** - Assigns admin users to the Entra ID enterprise app
 - **`Setup-OidcAuthentication.ps1`** - Configures GitHub Actions OIDC federated credentials and repository variables
 - **`Sync-KeyVaultSecrets.ps1`** - Writes application secrets from environment variables to Key Vault
 - **`Renew-WildcardCertificates.ps1`** - Renews the Let's Encrypt wildcard certificates and imports them into Key Vault and App Service
-- **`Migrate-KeyVaultSecrets.ps1`** - Legacy one-off copy from `kv-techhub-shared` to `kv-techhub-prod`
 
 See [scripts/AGENTS.md](../scripts/AGENTS.md) for scripting guidelines and patterns.
 
@@ -174,7 +171,6 @@ Azure infrastructure as code (Bicep templates) for Azure App Service deployment:
 
 - **`infrastructure.bicep`** - Phase 1: base infrastructure (identity, networking, KV, PostgreSQL, AI Foundry, ACS, monitoring, governance, and the production App Service Plan)
 - **`applications.bicep`** - Phase 2: production API + Web App Service site deployments (Web Apps for Containers)
-- **`pr-applications.bicep`** - PR preview API + Web App Service site deployments (shared PR App Service Plan, telemetry disabled)
 - **`parameters/`** - Environment-specific parameter files:
   - `prod-infrastructure.bicepparam` - Production infrastructure parameters
   - `prod-applications.bicepparam` - Production application deployment parameters
@@ -198,7 +194,7 @@ Azure infrastructure as code (Bicep templates) for Azure App Service deployment:
 
 Compiled ARM templates (`infra/**/*.json`) are gitignored build output.
 
-Deployment is managed via PowerShell scripts (`Deploy-Infrastructure.ps1`, `Deploy-Applications.ps1`, `Deploy-Application.ps1`, and `Deploy-PrPreview.ps1`) which are called by GitHub Actions workflows. Scripts can also be run locally for testing. See [infra/AGENTS.md](../infra/AGENTS.md) for the deployment rules.
+Deployment is managed via PowerShell scripts (`Deploy-Infrastructure.ps1`, `Deploy-Applications.ps1`, and `Deploy-Application.ps1`) which are called by GitHub Actions workflows. Scripts can also be run locally for testing. See [infra/AGENTS.md](../infra/AGENTS.md) for the deployment rules.
 
 ## Development Environment & Working Directories
 
@@ -230,11 +226,9 @@ Temporary working directory for AI assistants and development tasks (gitignored)
 ### Other Hidden Directories
 
 - **`.github/`** - GitHub Actions workflows, dependency automation, and AI assistant configuration
-  - `workflows/ci.yml` - CI pipeline: quality checks run on pull requests, PR preview build/deploy/E2E run on manual dispatch from `main` only
+  - `workflows/ci.yml` - CI pipeline: quality checks run on pull requests
   - `workflows/cd.yml` - CD pipeline: runs on pushes to `main` (CI + production deployment)
   - `workflows/dependency-review.yml` - Dependency review on pull requests
-  - `workflows/pr-env-teardown.yml` - Removes a PR's preview environment when the PR closes (`pull_request_target`, runs from `main`)
-  - `workflows/pr-env-nightly-teardown.yml` - Nightly teardown of leftover PR preview environments
   - `workflows/renew-wildcard-certificates.yml` - Monthly renewal of the Let's Encrypt wildcard certificates
   - `dependabot.yml` - Weekly dependency updates
   - `codeql/codeql-config.yml` - CodeQL code scanning configuration

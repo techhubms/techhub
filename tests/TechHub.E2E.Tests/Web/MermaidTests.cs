@@ -57,9 +57,9 @@ public class MermaidTests : PlaywrightTestBase
 
         // Assert - No console errors (filter out expected/benign errors outside our control):
         // - Ad-blocker related errors (ERR_CONNECTION_REFUSED, ERR_ADDRESS_INVALID — blocked by DNS-level ad blockers)
-        // - Blazor SignalR WebSocket failures during rolling deployments/container restarts: when the
-        //   PR preview container recycles while a long-running E2E suite is mid-flight, the old circuit
-        //   ID is gone and Blazor briefly attempts (and fails) to reconnect. These surface as "_blazor"
+        // - Blazor SignalR WebSocket failures during rolling deployments/container restarts: if a
+        //   container recycles while an E2E suite is mid-flight, the old circuit ID is gone and Blazor
+        //   briefly attempts (and fails) to reconnect. These surface as "_blazor"
         //   404s or "WebSocket failed to connect" / "sticky sessions" transport-layer messages. This is
         //   infrastructure noise, not an app defect — see the identical filter in SidebarTocTests.
         var errors = consoleMessages

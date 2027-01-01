@@ -16,7 +16,7 @@ param appInsightsRetentionInDays int = 90
 @description('Host names to monitor with availability tests (e.g. ["tech.hub.ms", "tech.xebia.ms"]). Leave empty to skip.')
 param availabilityTestHosts string[] = []
 
-@description('Enable smart detection alert rules (Failure Anomalies). Set false for staging where alerts add no value.')
+@description('Enable smart detection alert rules (Failure Anomalies).')
 param enableSmartDetection bool = true
 
 @description('Shared action group resource ID for alert email notifications. Leave empty to create availability alerts without any notification action.')

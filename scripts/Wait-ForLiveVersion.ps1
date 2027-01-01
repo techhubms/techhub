@@ -5,8 +5,8 @@
 
 .DESCRIPTION
     Polls the /version endpoint on the web FQDN until it reports the expected image tag, then
-    optionally runs basic smoke tests (health check + homepage). Used by both Deploy-Application.ps1
-    and Deploy-PrPreview.ps1 to provide a single, tested readiness gate after each deployment.
+    optionally runs basic smoke tests (health check + homepage). Used by Deploy-Application.ps1
+    to provide a single, tested readiness gate after each deployment.
 
     The /version poll also acts as the warmup trigger after a deploy or restart: the web site
     only starts serving once its Kestrel startup completes (which is blocked until the API
@@ -14,10 +14,10 @@
     Web → API → DB chain is confirmed healthy.
 
 .PARAMETER WebFqdn
-    The FQDN of the web App Service site, without scheme (e.g. app-techhub-web-pr-42.azurewebsites.net).
+    The FQDN of the web App Service site, without scheme.
 
 .PARAMETER Tag
-    The image tag to wait for (e.g. 20260509120000 or pr-406-20260509120000).
+    The image tag to wait for (e.g. 20260509120000).
 
 .PARAMETER MaxWaitSeconds
     Maximum time in seconds to wait for the new version to appear. Defaults to 300 (5 minutes).

@@ -12,12 +12,12 @@ namespace TechHub.E2E.Tests.Helpers;
 ///   E2E_NETWORK_THROTTLE=regular4g  → Regular 4G (4 Mbps down, 20ms latency)
 ///   E2E_NETWORK_THROTTLE=ci         → Simulates CI runner conditions (CPU throttle only, no network throttle)
 ///   E2E_NETWORK_THROTTLE=wan        → Simulates remote deployment latency (150ms latency, unlimited bandwidth)
-///                                     Reproduces PR preview / staging E2E conditions where the GitHub runner
-///                                     targets a remote Azure App Service site over WAN. SignalR WebSocket
-///                                     round-trips and JS interop calls each pay this latency cost.
+///                                     Simulates a GitHub runner targeting a remote Azure App Service
+///                                     site over WAN. SignalR WebSocket round-trips and JS interop calls
+///                                     each pay this latency cost.
 ///
 /// The "ci" profile also applies CPU throttling to better simulate resource-constrained CI runners.
-/// The "wan" profile is the closest simulation of PR preview E2E conditions.
+/// The "wan" profile simulates remote deployment latency.
 /// </summary>
 public static class NetworkThrottling
 {

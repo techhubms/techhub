@@ -11,7 +11,6 @@ GA4 is configured through the `GoogleAnalytics:MeasurementId` configuration key,
 | [infra/parameters/prod-applications.bicepparam](../infra/parameters/prod-applications.bicepparam) | Production measurement ID value |
 | [infra/applications.bicep](../infra/applications.bicep) | `googleAnalyticsMeasurementId` parameter (with a default), passed to the web module |
 | [infra/modules/web.bicep](../infra/modules/web.bicep) | Sets the `GoogleAnalytics__MeasurementId` app setting on the Web app |
-| [infra/pr-applications.bicep](../infra/pr-applications.bicep) | Sets it to an empty string so PR preview traffic never appears in GA reports |
 
 The measurement ID is read from `IConfiguration` in [App.razor](../src/TechHub.Web/Components/App.razor).
 
@@ -22,7 +21,6 @@ Whether GA4 loads depends on `ASPNETCORE_ENVIRONMENT` and on whether the deploym
 | Environment | GA4 Active | Reason |
 |-------------|-----------|--------|
 | Development | No | First condition fails (`!= "Development"` is false) |
-| PR preview | No | The Bicep deployment sets an empty measurement ID |
 | Production | Yes | The Bicep deployment provides the measurement ID |
 | Any other non-Development environment | Only if the deployment sets `GoogleAnalytics__MeasurementId` | Second condition |
 

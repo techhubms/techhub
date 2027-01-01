@@ -29,10 +29,9 @@ public static class NpgsqlDataSourceFactory
     /// <summary>
     /// Creates an <see cref="NpgsqlDataSource"/> for the given connection string.
     /// When <paramref name="useEntraAuth"/> is <see langword="true"/> the data source
-    /// acquires an Azure AD token from the container's managed identity instead of using
-    /// a password. This is used for PR preview environments, where each environment has its
-    /// own user-assigned managed identity registered as the sole Entra admin on its PITR
-    /// PostgreSQL server—so no shared credentials exist between PR and production.
+    /// acquires an Azure AD token from the host's managed identity instead of using
+    /// a password. This is used by the production App Service to authenticate to PostgreSQL
+    /// without storing a database password in the application configuration.
     /// </summary>
     public static NpgsqlDataSource Create(string connectionString, bool useEntraAuth = false)
     {

@@ -31,7 +31,7 @@ namespace TechHub.Api.Tests;
 /// - Content detail (GetBySlugAsync) — single item lookups
 ///
 /// These tests are excluded from all CI runs and can only be run locally.
-/// The production and staging databases are behind Azure private endpoints and are not
+/// The production database is behind an Azure private endpoint and is not
 /// reachable from GitHub Actions runners, so there is no way to run these in CI.
 /// To run locally: restore production data first, then run with --filter-trait "Category=Performance"
 ///   ./scripts/Restore-Database.ps1 -Target local

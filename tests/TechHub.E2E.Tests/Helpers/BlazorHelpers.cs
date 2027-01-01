@@ -77,7 +77,7 @@ public static class BlazorHelpers
     /// </summary>
     internal const int BrowserLaunchTimeout = 30_000;
 
-    /// <summary>Base URL for the Web frontend. Override with E2E_BASE_URL env var for CI/staging.</summary>
+    /// <summary>Base URL for the Web frontend. Override with E2E_BASE_URL env var for deployed CI targets.</summary>
     public static readonly string BaseUrl = (Environment.GetEnvironmentVariable("E2E_BASE_URL") ?? "https://localhost:5003").TrimEnd('/');
 
     private static int ResolveTimeout()

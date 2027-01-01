@@ -45,14 +45,12 @@ Describe "Manage-EntraId" {
             $mandatory | Should -Not -BeNullOrEmpty
         }
 
-        It "Should validate Environment to localhost, staging, and production" {
+        It "Should validate Environment to localhost and production" {
             $param = $paramBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq "Environment" }
             $validateSet = $param.Attributes | Where-Object { $_.TypeName.Name -eq "ValidateSet" }
             $validateSet | Should -Not -BeNullOrEmpty
             $values = $validateSet.PositionalArguments | ForEach-Object { $_.Value }
-            $values | Should -Contain "localhost"
-            $values | Should -Contain "staging"
-            $values | Should -Contain "production"
+            $values | Should -Be @("localhost", "production")
         }
 
         It "Should have an optional DisplayName parameter" {
@@ -66,11 +64,6 @@ Describe "Manage-EntraId" {
             $param.DefaultValue.Value | Should -Be 5003
         }
 
-        It "Should have a SecretExpiryDays parameter" {
-            $param = $paramBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq "SecretExpiryDays" }
-            $param | Should -Not -BeNullOrEmpty
-        }
-
         It "Should have a SkipUserAssignment switch parameter" {
             $param = $paramBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq "SkipUserAssignment" }
             $param | Should -Not -BeNullOrEmpty
@@ -81,17 +74,6 @@ Describe "Manage-EntraId" {
             $param = $paramBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq "RemoveExpired" }
             $param | Should -Not -BeNullOrEmpty
             $param.StaticType.Name | Should -Be "SwitchParameter"
-        }
-
-        It "Should have a GitHubSecretName parameter defaulting to AZURE_AD_CLIENT_SECRET" {
-            $param = $paramBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq "GitHubSecretName" }
-            $param | Should -Not -BeNullOrEmpty
-            $param.DefaultValue.Value | Should -Be "AZURE_AD_CLIENT_SECRET"
-        }
-
-        It "Should have an optional GitHubRepo parameter" {
-            $param = $paramBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq "GitHubRepo" }
-            $param | Should -Not -BeNullOrEmpty
         }
     }
 
@@ -115,32 +97,6 @@ Describe "Manage-EntraId" {
         }
     }
 
-    Context "Secret management" {
-        BeforeAll {
-            $content = Get-Content $scriptPath -Raw
-        }
-
-        It "Should always use append mode for secrets (no invalidation)" {
-            $content | Should -Match '--append'
-        }
-
-        It "Should list existing credentials" {
-            $content | Should -Match 'az ad app credential list'
-        }
-
-        It "Should create secrets with a descriptive display name including date" {
-            $content | Should -Match "Get-Date.*'yyyy-MM-dd'"
-        }
-
-        It "Should note that previous secrets remain valid" {
-            $content | Should -Match 'Previous secrets remain valid'
-        }
-
-        It "Should support removing only expired secrets" {
-            $content | Should -Match 'az ad app credential delete'
-        }
-    }
-
     Context "Redirect URIs per environment" {
         BeforeAll {
             $content = Get-Content $scriptPath -Raw
@@ -148,10 +104,6 @@ Describe "Manage-EntraId" {
 
         It "Should configure localhost redirect URI with port" {
             $content | Should -Match 'localhost.*signin-oidc'
-        }
-
-        It "Should configure staging redirect URI" {
-            $content | Should -Match 'staging-tech\.hub\.ms/signin-oidc'
         }
 
         It "Should configure production redirect URIs for both domains" {
@@ -167,10 +119,6 @@ Describe "Manage-EntraId" {
 
         It "Should check Azure CLI authentication before proceeding" {
             $content | Should -Match 'az account show'
-        }
-
-        It "Should check GitHub CLI for staging" {
-            $content | Should -Match 'gh auth status'
         }
 
         It "Should create service principal with assignment required" {
@@ -190,75 +138,23 @@ Describe "Manage-EntraId" {
         }
     }
 
-    Context "Secret delivery" {
-        BeforeAll {
-            $content = Get-Content $scriptPath -Raw
-        }
-
-        It "Should refer to Setup-UserSecrets.ps1 for localhost" {
-            $content | Should -Match 'Setup-UserSecrets\.ps1'
-        }
-
-        It "Should push secrets to GitHub for staging" {
-            $content | Should -Match 'gh.*secret.*set'
-        }
-
-        It "Should use environment-scoped GitHub secrets" {
-            $content | Should -Match '--env'
-        }
-
+    Context "Localhost" {
         BeforeEach {
             $cli = New-CliFake
             Mock az { Invoke-CliFake -Fake $cli -Command 'az' -Arguments $args }
-            Mock gh { Invoke-CliFake -Fake $cli -Command 'gh' -Arguments $args }
 
             Add-CliRule $cli 'az' '^az account show' '{"tenantId":"tenant-123","id":"subscription-123"}'
             Add-CliRule $cli 'az' '^az ad app list' '[{"appId":"client-123","id":"object-123"}]'
             Add-CliRule $cli 'az' '^az ad app credential list' '[]'
-            Add-CliRule $cli 'az' '^az ad app credential reset' '{"password":"test-client-secret"}'
         }
 
-        It "Updates only the client secret for staging" {
-            $result = Invoke-ScriptUnderTest $scriptPath @{ Environment = 'staging'; GitHubRepo = 'techhubms/techhub' }
-
-            $result.Error | Should -BeNullOrEmpty
-            $result.ExitCode | Should -Be 0
-            $writes = @(Get-CliCalls $cli '^gh secret set')
-            $writes | Should -HaveCount 1
-            $writes[0] | Should -Be "gh secret set AZURE_AD_CLIENT_SECRET --repo techhubms/techhub --body test-client-secret --env staging"
-        }
-
-        It "Preserves the custom client secret name" {
-            $result = Invoke-ScriptUnderTest $scriptPath @{
-                Environment = 'staging'
-                GitHubRepo = 'techhubms/techhub'
-                GitHubSecretName = 'CUSTOM_CLIENT_SECRET'
-            }
-
-            $result.Error | Should -BeNullOrEmpty
-            $result.ExitCode | Should -Be 0
-            $writes = @(Get-CliCalls $cli '^gh secret set')
-            $writes | Should -HaveCount 1
-            $writes[0] | Should -Be 'gh secret set CUSTOM_CLIENT_SECRET --repo techhubms/techhub --body test-client-secret --env staging'
-        }
-
-        It "Reports failure when the client secret cannot be updated" {
-            Add-CliRule $cli 'gh' '^gh secret set AZURE_AD_CLIENT_SECRET' 'denied' -ExitCode 1
-
-            $result = Invoke-ScriptUnderTest $scriptPath @{ Environment = 'staging'; GitHubRepo = 'techhubms/techhub' }
-
-            $result.Error | Should -BeNullOrEmpty
-            $result.ExitCode | Should -Be 1
-            $result.Output | Should -Match "Failed to set GitHub secret 'AZURE_AD_CLIENT_SECRET'"
-            @(Get-CliCalls $cli '^gh secret set') | Should -HaveCount 1
-        }
-
-        It "Does not write GitHub secrets for localhost" {
+        It "Creates no client secret or trust, and points at Setup-UserSecrets.ps1" {
             $result = Invoke-ScriptUnderTest $scriptPath @{ Environment = 'localhost' }
 
             $result.Error | Should -BeNullOrEmpty
             $result.ExitCode | Should -Be 0
-            @(Get-CliCalls $cli '^gh') | Should -BeNullOrEmpty
+            @(Get-CliCalls $cli '^az ad app (credential reset|federated-credential)') | Should -BeNullOrEmpty
+            $result.Output | Should -Match 'Setup-UserSecrets\.ps1'
         }
     }
 
