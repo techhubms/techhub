@@ -41,6 +41,18 @@ The local PostgreSQL container uses 512 MB of shared buffers so restored content
 
 The container also uses 32 MB of working memory for aggregation and an SSD-oriented random-page cost of 1.1. These settings apply only to local Docker PostgreSQL, not Azure PostgreSQL. After changing container settings, recreate only the database service with `docker compose up -d --no-deps postgres`; its existing bind-mounted data is retained. Application startup remains responsible for pending migrations.
 
+## Production Transport and Administrative Access
+
+The API uses managed-identity tokens and `VerifyFull` TLS against the PostgreSQL server's canonical hostname. Certificate-chain and hostname validation remain enabled over the private endpoint; a DNS change must not silently redirect database credentials to an untrusted server.
+
+Local production dumps can use `Restore-Database.ps1 -Target disk -ProductionEntraUser <database-role>`, or `TECHHUB_PROD_DB_ENTRA_USER`. The role must already map to the signed-in Azure CLI user or one of their Entra groups and have database dump permissions. This mode requires PostgreSQL client tools 17 or newer, uses the system certificate store, never reads the administrator password from Key Vault, and never falls back to password authentication on failure. Existing explicit connection strings and password-based restores remain supported. The production firewall and temporary caller-IP rules are unchanged.
+
+Conflicting `TECHHUB_PROD_DB_ENTRA_USER` and `TECHHUB_PROD_DB_CONNECTION_STRING` defaults fail before contacting production, rather than silently selecting password authentication. An explicit `ProductionConnectionString` overrides both environment defaults.
+
+For password-based dumps, the caller's `PGSSLROOTCERT` is preserved when the connection string omits `Root Certificate`. Explicit certificate settings override it only for the dump; the original value is restored even if dumping fails.
+
+**Remaining privilege transition:** the API identity is still the server's Entra administrator because it also runs startup migrations. Before removing that administrator or disabling server password authentication, establish an independent operations Entra administrator, prove local token-based dump access, and provision a non-administrator API role with ownership/DDL permissions for future startup migrations. Transfer existing application-object ownership before switching identities; removing the old administrator first can break both application startup and database recovery. These operations require a staged, separately validated rollout. Do not apply migrations manually.
+
 ## Database Schema
 
 ### Main Tables
