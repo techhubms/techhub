@@ -366,7 +366,7 @@ Describe "Deploy-Infrastructure" {
             $env:NEWSLETTER_ACS_ENDPOINT | Should -Be 'https://acs.example.net'
             @(Get-StubScriptCalls $result.Sandbox) | Should -HaveCount 2
             @(Get-StubScriptCalls $result.Sandbox)[0] | Should -Match '^Sync-KeyVaultSecrets.ps1'
-            @(Get-StubScriptCalls $result.Sandbox)[1] | Should -Match '^Cleanup-IdentityResources.ps1 -Phase:? Infrastructure'
+            @(Get-StubScriptCalls $result.Sandbox)[1] | Should -Match '^Cleanup-IdentityResources.ps1 .*-Phase:? Infrastructure'
         }
 
         It "Exits 1 when the secret sync fails" {

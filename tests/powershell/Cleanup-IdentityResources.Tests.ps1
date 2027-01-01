@@ -29,7 +29,8 @@ Describe 'Cleanup-IdentityResources' {
         )
         Add-CliRule $cli 'az' '^az identity list' (ConvertTo-Json -InputObject $identities -Depth 10)
         Add-CliRule $cli 'az' '^az keyvault show' (ConvertTo-Json @{ id = $vault })
-        Add-CliRule $cli 'az' '^az network nsg list' '[{"name":"nsg-snet-private-endpoints","id":"/nsg/orphan","subnets":[],"networkInterfaces":[]},{"name":"nsg-techhub-api-egress","id":"/nsg/active","subnets":[],"networkInterfaces":[]}]'
+        # Azure CLI omits subnets and networkInterfaces entirely when an NSG has none.
+        Add-CliRule $cli 'az' '^az network nsg list' '[{"name":"nsg-snet-private-endpoints","id":"/nsg/orphan"},{"name":"nsg-techhub-api-egress","id":"/nsg/active","subnets":[{"id":"/subnet"}]}]'
         Add-CliRule $cli 'az' '^az resource list' (ConvertTo-Json -InputObject @(@{ name = 'acs-techhub-prod'; id = $acs }))
         Add-CliRule $cli 'az' '^az role definition list' '[{"name":"custom-role"}]'
         $previewAssignments = @((New-TestAssignment '/assign/preview-vault' $vault $secretsRole))
@@ -246,14 +247,14 @@ Describe 'Cleanup-IdentityResources' {
     }
 
     It 'Keeps an NSG associated with a subnet' {
-        Add-CliRule $cli 'az' '^az network nsg list' '[{"name":"nsg-snet-private-endpoints","id":"/nsg/orphan","subnets":[{"id":"/subnet"}],"networkInterfaces":[]}]' -First
+        Add-CliRule $cli 'az' '^az network nsg list' '[{"name":"nsg-snet-private-endpoints","id":"/nsg/orphan","subnets":[{"id":"/subnet"}]}]' -First
         $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure'; EnableAcsEmailSenderRole = $true }
         $result.Error | Should -BeNullOrEmpty
         @(Get-CliCalls $cli '^az network nsg delete') | Should -BeNullOrEmpty
     }
 
     It 'Keeps an NSG associated with a NIC' {
-        Add-CliRule $cli 'az' '^az network nsg list' '[{"name":"nsg-snet-private-endpoints","id":"/nsg/orphan","subnets":[],"networkInterfaces":[{"id":"/nic"}]}]' -First
+        Add-CliRule $cli 'az' '^az network nsg list' '[{"name":"nsg-snet-private-endpoints","id":"/nsg/orphan","networkInterfaces":[{"id":"/nic"}]}]' -First
         $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
         $result.Error | Should -BeNullOrEmpty
         @(Get-CliCalls $cli '^az network nsg delete') | Should -BeNullOrEmpty

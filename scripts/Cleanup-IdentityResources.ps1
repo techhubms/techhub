@@ -166,8 +166,12 @@ if ($Phase -eq 'Infrastructure') {
     if ($orphan.Count -gt 1) { throw 'Multiple matching NSGs found' }
     if ($orphan.Count -eq 1) {
         $nsg = $orphan[0]
-        if (@($nsg.subnets | Where-Object { $_ }).Count -eq 0 -and
-            @($nsg.networkInterfaces | Where-Object { $_ }).Count -eq 0) {
+        # Azure CLI omits these properties when there are no associations.
+        $associations = @(foreach ($name in 'subnets', 'networkInterfaces') {
+            $property = $nsg.PSObject.Properties[$name]
+            if ($property) { $property.Value | Where-Object { $_ } }
+        })
+        if ($associations.Count -eq 0) {
             az network nsg delete --ids $nsg.id
             if ($LASTEXITCODE -ne 0) { throw 'Failed to remove orphan NSG' }
         } else {
