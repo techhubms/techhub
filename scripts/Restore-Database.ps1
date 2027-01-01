@@ -212,7 +212,7 @@ function Parse-ConnectionString {
 
 function Get-PgEnv {
     param([hashtable]$Params)
-    return @{
+    $pgEnv = @{
         PGHOST     = $Params['Host']
         PGPORT     = if ($Params.ContainsKey('Port')) { $Params['Port'] } else { '5432' }
         PGDATABASE = $Params['Database']
@@ -225,8 +225,11 @@ function Get-PgEnv {
                 default { $_ }
             }
         } else { 'prefer' }
-        PGSSLROOTCERT = $Params['Root Certificate']
     }
+    if ($Params.ContainsKey('Root Certificate')) {
+        $pgEnv.PGSSLROOTCERT = $Params['Root Certificate']
+    }
+    return $pgEnv
 }
 
 function Invoke-PgDump {

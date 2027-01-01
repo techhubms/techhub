@@ -124,7 +124,7 @@ Describe "Restore-Database" {
         }
     }
 
-    Context "Entra-authenticated production dumps" {
+    Context "Production dump authentication and TLS" {
         BeforeEach {
             $sandbox = [System.IO.Path]::GetFullPath(
                 (Join-Path $PSScriptRoot "../../.tmp/restore-entra-$([guid]::NewGuid().ToString('N'))"))
@@ -198,6 +198,41 @@ Describe "Restore-Database" {
             $result.ExitCode | Should -Be 0
             $state.PgEnvironment.PGUSER | Should -Be 'database-operators'
             @(Get-CliCalls $cli '^az keyvault') | Should -BeNullOrEmpty
+        }
+
+        It "Preserves the inherited CA for <SslMode> password dumps without an explicit root certificate" -ForEach @(
+            @{ SslMode = 'Require'; ExpectedMode = 'require' }
+            @{ SslMode = 'VerifyFull'; ExpectedMode = 'verify-full' }
+        ) {
+            $env:PGSSLROOTCERT = 'caller-root.crt'
+
+            $result = Invoke-ScriptUnderTest $sandboxScript @{
+                Target = 'disk'; OutputPath = $state.DumpPath
+                ProductionConnectionString = "Host=psql-techhub-prod.postgres.database.azure.com;Database=techhub;Username=database-operator;Password=test-password;SSL Mode=$SslMode"
+            }
+
+            $result.Error | Should -BeNullOrEmpty
+            $result.ExitCode | Should -Be 0
+            $state.PgEnvironment.PGSSLROOTCERT | Should -Be 'caller-root.crt'
+            $state.PgEnvironment.PGSSLMODE | Should -Be $ExpectedMode
+            $env:PGSSLROOTCERT | Should -Be 'caller-root.crt'
+        }
+
+        It "Overrides the inherited CA only during a password dump with exit code <DumpExitCode>" -ForEach @(
+            @{ DumpExitCode = 0 }
+            @{ DumpExitCode = 1 }
+        ) {
+            $env:PGSSLROOTCERT = 'caller-root.crt'
+            Add-CliRule $cli -Command 'pg_dump' -Match '^pg_dump' -ExitCode $DumpExitCode
+
+            $result = Invoke-ScriptUnderTest $sandboxScript @{
+                Target = 'disk'; OutputPath = $state.DumpPath
+                ProductionConnectionString = 'Host=psql-techhub-prod.postgres.database.azure.com;Database=techhub;Username=database-operator;Password=test-password;SSL Mode=VerifyFull;Root Certificate=connection-root.crt'
+            }
+
+            $result.ExitCode | Should -Be $DumpExitCode
+            $state.PgEnvironment.PGSSLROOTCERT | Should -Be 'connection-root.crt'
+            $env:PGSSLROOTCERT | Should -Be 'caller-root.crt'
         }
 
         It "Fails when token acquisition fails, without falling back to a password" {
