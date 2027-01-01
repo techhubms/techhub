@@ -200,6 +200,33 @@ Describe "Restore-Database" {
             @(Get-CliCalls $cli '^az keyvault') | Should -BeNullOrEmpty
         }
 
+        It "Rejects conflicting environment authentication defaults before contacting production" {
+            $env:TECHHUB_PROD_DB_ENTRA_USER = 'database-operators'
+            $env:TECHHUB_PROD_DB_CONNECTION_STRING = 'Host=psql-techhub-prod.postgres.database.azure.com;Database=techhub;Username=password-user;Password=test-password;SSL Mode=Require'
+
+            $result = Invoke-ScriptUnderTest $sandboxScript @{ Target = 'disk'; OutputPath = $state.DumpPath }
+
+            $result.Error | Should -Not -BeNullOrEmpty
+            $result.Error.Exception.Message | Should -Match 'ProductionEntraUser cannot be combined with TECHHUB_PROD_DB_CONNECTION_STRING'
+            @(Get-CliCalls $cli '^(az|pg_dump)') | Should -BeNullOrEmpty
+        }
+
+        It "Honors an explicit connection string over conflicting environment authentication defaults" {
+            $env:TECHHUB_PROD_DB_ENTRA_USER = 'database-operators'
+            $env:TECHHUB_PROD_DB_CONNECTION_STRING = 'Host=psql-techhub-prod.postgres.database.azure.com;Database=techhub;Username=default-user;Password=default-password;SSL Mode=Require'
+
+            $result = Invoke-ScriptUnderTest $sandboxScript @{
+                Target = 'disk'; OutputPath = $state.DumpPath
+                ProductionConnectionString = 'Host=psql-techhub-prod.postgres.database.azure.com;Database=techhub;Username=explicit-user;Password=explicit-password;SSL Mode=Require'
+            }
+
+            $result.Error | Should -BeNullOrEmpty
+            $result.ExitCode | Should -Be 0
+            $state.PgEnvironment.PGUSER | Should -Be 'explicit-user'
+            $state.PgEnvironment.PGPASSWORD | Should -Be 'explicit-password'
+            @(Get-CliCalls $cli '^az (account get-access-token|keyvault)') | Should -BeNullOrEmpty
+        }
+
         It "Preserves the inherited CA for <SslMode> password dumps without an explicit root certificate" -ForEach @(
             @{ SslMode = 'Require'; ExpectedMode = 'require' }
             @{ SslMode = 'VerifyFull'; ExpectedMode = 'verify-full' }

@@ -383,11 +383,11 @@ if (-not $SkipDump) {
     if ($ProductionEntraUser -and $ProductionConnectionString) {
         throw "ProductionEntraUser cannot be combined with ProductionConnectionString."
     }
-    if (-not $ProductionConnectionString) {
-        $ProductionConnectionString = $env:TECHHUB_PROD_DB_CONNECTION_STRING
-    }
     if (-not $ProductionConnectionString -and -not $ProductionEntraUser) {
         $ProductionEntraUser = $env:TECHHUB_PROD_DB_ENTRA_USER
+    }
+    if (-not $ProductionConnectionString) {
+        $ProductionConnectionString = $env:TECHHUB_PROD_DB_CONNECTION_STRING
     }
     if ($ProductionEntraUser -and $ProductionConnectionString) {
         throw "ProductionEntraUser cannot be combined with TECHHUB_PROD_DB_CONNECTION_STRING."
