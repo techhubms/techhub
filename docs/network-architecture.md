@@ -123,8 +123,11 @@ Security:
   `Renew-WildcardCertificates.ps1` also adds and removes a temporary IP rule for the machine it runs on.
 - **Service endpoint**: `Microsoft.KeyVault` on `snet-app-service`. See
   [Service Endpoints Instead of Private Endpoints](#service-endpoints-instead-of-private-endpoints)
-- **Authorization**: RBAC (Key Vault Administrator role for admins; Key Vault Secrets User for
-  the managed identity used by App Service sites)
+- **Authorization**: RBAC (Key Vault Administrator role for admins; secret-scoped Key Vault Secrets
+  User grants for each App Service identity). Web reads only the registry and E2E bypass secrets;
+  API reads the registry and three newsletter secrets. Neither receives the PostgreSQL admin password
+  or wildcard certificates. The old API vault-wide grant is removed only after both sites have
+  deployed and all six scoped grants are present.
 
 > **Note:** PostgreSQL connection strings and AI Foundry API keys are no longer stored in Key
 > Vault. The application uses managed identity token auth for both services (see below).
@@ -186,8 +189,15 @@ outbound newsletter email delivery.
   4. Every PUT of the domain resets its verification to `NotStarted`, which breaks linking. When the
      domain already exists, `Deploy-Infrastructure.ps1` therefore sets `createEmailDomain = false` so
      later deployments leave it alone.
-- **Authentication**: RBAC — `ACS Data Contributor` role assigned to `id-techhub-prod`;
-  the API acquires the token via `DefaultAzureCredential`. No ACS connection string or key is used.
+- **Authentication**: RBAC — a custom `TechHub ACS Email Sender` role assigned to `id-techhub-prod`;
+  the API acquires the token via `DefaultAzureCredential`. Microsoft documents its Communication
+  Services read/write and Email Services write permissions for a custom email-sending role
+  ([reference](https://learn.microsoft.com/azure/communication-services/quickstarts/email/send-email-smtp/smtp-authentication#assign-a-role-to-the-microsoft-entra-application)).
+  It cannot list keys or delete the service, but Communication Services write still permits
+  management changes; it is not a data-plane-only role. Deployment removes the old ACS-scoped
+  Contributor assignment after the new assignment exists. Validate SDK email sending in an isolated
+  non-production ACS environment before release; the role documentation describes SMTP, not this
+  application's EmailClient. No ACS connection string or key is used.
 - **Endpoint URL**: Stored in Key Vault as `techhub-prod-newsletter-acs-endpoint`. The URL is
   captured from the infrastructure Bicep output and synced to Key Vault by `Deploy-Infrastructure.ps1`
   via `Sync-KeyVaultSecrets.ps1` after every infrastructure deployment.
@@ -256,6 +266,16 @@ PostgreSQL.
    sites with custom domains bound to the wildcard certificates. Standalone, it reads secrets from Key Vault.
 3. **Wildcard certificates** (`wildcardCert.bicep`): deployed standalone by `Renew-WildcardCertificates.ps1`.
 No shared or staging resource groups. Everything lives in `rg-techhub-prod`.
+
+The identity cutover also requires the operator federation step in
+[Admin Authentication](admin-authentication.md#signing-in-without-a-client-secret). Existing
+secrets must exist before Phase 1 can create their scoped assignments. The deployment principal
+needs permission to create the custom role definition as well as role assignments. Phase 1
+removes the named preview identity and its vault grant and deletes `nsg-snet-private-endpoints`
+only when it has no subnet or NIC associations. Cleanup errors fail the deployment and can be
+retried. PostgreSQL still uses the API identity as its Entra administrator and still permits
+password authentication for restore and emergency administration; its staged hardening is
+reserved for a separate PR.
 
 ## Implementation Reference
 

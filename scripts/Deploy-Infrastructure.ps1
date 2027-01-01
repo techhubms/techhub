@@ -453,6 +453,14 @@ if ($Mode -eq 'deploy') {
         exit 1
     }
     Write-Ok "Secrets synced"
+
+    Write-Step "Cleaning up obsolete identity resources"
+    try {
+        & (Join-Path $PSScriptRoot 'Cleanup-IdentityResources.ps1') -Phase Infrastructure
+    } catch {
+        Write-Fail "Identity cleanup failed: $_"
+        exit 1
+    }
 }
 
 # ============================================================================

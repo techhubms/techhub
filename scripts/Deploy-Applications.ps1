@@ -148,6 +148,21 @@ if (-not $ImageTag) {
     }
 }
 
+if ($Mode -eq 'deploy') {
+    # Graph permissions are intentionally not granted to the deployment principal. An operator
+    # creates the federation first and records the verified identity's principal ID.
+    $verifiedPrincipalId = $env:TECHHUB_WEB_FEDERATED_PRINCIPAL_ID
+    if ([string]::IsNullOrWhiteSpace($verifiedPrincipalId)) {
+        Write-Fail "Set TECHHUB_WEB_FEDERATED_PRINCIPAL_ID after configuring Web federation with Manage-EntraId.ps1."
+        exit 1
+    }
+    $webPrincipalId = az identity show --name id-techhub-web-prod --resource-group $resourceGroup --query principalId -o tsv
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($webPrincipalId) -or $webPrincipalId.Trim() -ine $verifiedPrincipalId.Trim()) {
+        Write-Fail "Web identity does not match the operator-verified federation principal."
+        exit 1
+    }
+}
+
 # Set image tag environment variables (read by .bicepparam via readEnvironmentVariable)
 $env:API_IMAGE_TAG = $ImageTag
 $env:WEB_IMAGE_TAG = $ImageTag
@@ -298,6 +313,12 @@ if ($Mode -eq 'deploy') {
         $VerbosePreference = $savedVerbose
     }
     Write-Ok "App Service sites deployed successfully"
+    try {
+        & (Join-Path $PSScriptRoot 'Cleanup-IdentityResources.ps1') -Phase Applications
+    } catch {
+        Write-Fail "Identity cleanup failed: $_"
+        exit 1
+    }
 }
 
 # ============================================================================

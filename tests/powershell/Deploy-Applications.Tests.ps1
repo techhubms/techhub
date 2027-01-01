@@ -2,7 +2,7 @@ Describe "Deploy-Applications" {
     BeforeAll {
         . $PSScriptRoot/TestHelpers.ps1
         $realScript = Join-Path $PSScriptRoot "../../scripts/Deploy-Applications.ps1"
-        $envNames = @('API_IMAGE_TAG', 'WEB_IMAGE_TAG')
+        $envNames = @('API_IMAGE_TAG', 'WEB_IMAGE_TAG', 'TECHHUB_WEB_FEDERATED_PRINCIPAL_ID')
 
         function Start-AppsDeploy {
             param([hashtable]$Parameters = @{}, [switch]$OmitTemplates)
@@ -11,9 +11,10 @@ Describe "Deploy-Applications" {
                     'infra/parameters/prod-applications.bicepparam' = "using '../applications.bicep'"
                     'infra/modules/wildcardCert.bicep'               = '// bicep'
                 } }
-            $root = New-ScriptSandbox -Scripts @('Deploy-Applications.ps1') -Files $files
+            $root = New-ScriptSandbox -Scripts @('Deploy-Applications.ps1') -StubScripts @{ 'Cleanup-IdentityResources.ps1' = (New-RecordingStubScript) } -Files $files
             $sandboxes.Add($root)
-            Invoke-ScriptUnderTest (Join-Path $root 'scripts/Deploy-Applications.ps1') $Parameters
+            $result = Invoke-ScriptUnderTest (Join-Path $root 'scripts/Deploy-Applications.ps1') $Parameters
+            $result | Add-Member -NotePropertyName Sandbox -NotePropertyValue $root -PassThru
         }
     }
 
@@ -21,6 +22,10 @@ Describe "Deploy-Applications" {
         $savedEnv = Save-EnvironmentVariable $envNames
         $env:API_IMAGE_TAG = $null
         $env:WEB_IMAGE_TAG = $null
+        $env:TECHHUB_WEB_FEDERATED_PRINCIPAL_ID = 'verified-principal'
+        $cli = New-CliFake
+        Add-CliRule $cli 'az' '^az identity show' 'verified-principal'
+        Mock az { Invoke-CliFake -Fake $cli -Command 'az' -Arguments $args }
         $sandboxes = [System.Collections.Generic.List[string]]::new()
         $az = [pscustomobject]@{
             ExistingCerts     = @('wildcard-hub-ms', 'wildcard-xebia-ms')
@@ -110,6 +115,23 @@ Describe "Deploy-Applications" {
     }
 
     Context "Pre-flight checks" {
+        It "Refuses to deploy when federation has not been attested" {
+            $env:TECHHUB_WEB_FEDERATED_PRINCIPAL_ID = $null
+            $result = Start-AppsDeploy @{ Mode = 'deploy'; ImageTag = '20260501120000' }
+            $result.ExitCode | Should -Be 1
+            $result.Output | Should -Match 'TECHHUB_WEB_FEDERATED_PRINCIPAL_ID'
+            Should -Invoke New-AzDeployment -Times 0 -Exactly
+            @(Get-CliCalls $cli '^az identity show') | Should -BeNullOrEmpty
+        }
+
+        It "Fails closed before deployment when federation is not attested" {
+            $env:TECHHUB_WEB_FEDERATED_PRINCIPAL_ID = 'different-principal'
+            $result = Start-AppsDeploy @{ Mode = 'deploy'; ImageTag = '20260501120000' }
+            $result.ExitCode | Should -Be 1
+            $result.Output | Should -Match 'does not match'
+            Should -Invoke New-AzDeployment -Times 0 -Exactly
+        }
+
         It "Exits 1 when Azure PowerShell is not logged in" {
             Mock Get-AzContext { $null }
 
@@ -157,6 +179,8 @@ Describe "Deploy-Applications" {
             $result.ExitCode | Should -Be 0
             Should -Invoke Test-AzDeployment -Times 1 -Exactly -ParameterFilter { $TemplateFile -like '*infra/applications.bicep' }
             Should -Invoke New-AzDeployment -Times 0 -Exactly
+            @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'Cleanup-IdentityResources' }) | Should -BeNullOrEmpty
+            @(Get-CliCalls $cli '^az identity show') | Should -BeNullOrEmpty
         }
 
         It "Exits 1 with the validation messages when the template is invalid" {
@@ -175,6 +199,8 @@ Describe "Deploy-Applications" {
             Should -Invoke New-AzDeployment -Times 1 -Exactly -ParameterFilter { $WhatIf }
             Should -Invoke Get-AzResource -Times 0 -Exactly
             Should -Invoke New-AzRoleAssignment -Times 0 -Exactly
+            @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'Cleanup-IdentityResources' }) | Should -BeNullOrEmpty
+            @(Get-CliCalls $cli '^az identity show') | Should -BeNullOrEmpty
         }
 
         It "Exits 1 when What-If fails" {

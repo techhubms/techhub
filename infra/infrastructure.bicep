@@ -119,13 +119,23 @@ resource resourceGroup 'Microsoft.Resources/resourceGroups@2024-03-01' = {
 // and the passwordless connection string so they always stay in sync.
 var prodIdentityName = 'id-techhub-prod'
 
-// User-Assigned Managed Identity (used by the API/Web App Service sites to access Key Vault and PostgreSQL)
+// Existing API identity (also PostgreSQL Entra administrator until the separate database transition).
 module identity './modules/identity.bicep' = {
   scope: resourceGroup
   name: 'identity-${deploymentSuffix}'
   params: {
     location: location
     identityName: prodIdentityName
+    tags: prodTags
+  }
+}
+
+module webIdentity './modules/identity.bicep' = {
+  scope: resourceGroup
+  name: 'web-identity-${deploymentSuffix}'
+  params: {
+    location: location
+    identityName: 'id-techhub-web-prod'
     tags: prodTags
   }
 }
@@ -202,16 +212,39 @@ module appServicePlan './modules/appServicePlan.bicep' = {
   }
 }
 
-// Grant Key Vault Secrets User to the managed identity on the prod Key Vault
-module kvSecretsUserRole './modules/kvSecretsUserRole.bicep' = {
+var apiSecrets = [
+  'techhub-github-registry-token'
+  'techhub-prod-newsletter-acs-endpoint'
+  'techhub-prod-acs-sender-address'
+  'techhub-prod-newsletter-unsubscribe-secret'
+]
+
+var webSecrets = [
+  'techhub-github-registry-token'
+  'techhub-prod-e2e-bypass-token'
+]
+
+module apiSecretRoles './modules/kvSecretUserRole.bicep' = [for (secretName, i) in apiSecrets: {
   scope: resourceGroup
-  name: 'kvSecretsUserRole-${deploymentSuffix}'
+  name: 'api-secret-role-${i}-${deploymentSuffix}'
   params: {
     keyVaultName: keyVaultName
+    secretName: secretName
     principalId: identity.outputs.identityPrincipalId
   }
+  dependsOn: [acsSenderAddressSecret]
+}]
+
+module webSecretRoles './modules/kvSecretUserRole.bicep' = [for (secretName, i) in webSecrets: {
+  scope: resourceGroup
+  name: 'web-secret-role-${i}-${deploymentSuffix}'
+  params: {
+    keyVaultName: keyVaultName
+    secretName: secretName
+    principalId: webIdentity.outputs.identityPrincipalId
+  }
   dependsOn: [keyVault]
-}
+}]
 
 // PostgreSQL Flexible Server
 module postgres './modules/postgres.bicep' = {
@@ -300,14 +333,39 @@ module communication './modules/communication.bicep' = {
   }
 }
 
-// Grant API managed identity access to ACS for sending emails
-module acsDataContributorRole './modules/acsDataContributorRole.bicep' = {
+// Microsoft documents these permissions for a custom email-sending role.
+// The role is assignable only in the production resource group.
+resource acsSenderDefinition 'Microsoft.Authorization/roleDefinitions@2022-04-01' = {
+  name: guid(subscription().id, resourceGroupName, 'techhub-acs-email-sender')
+  properties: {
+    roleName: 'TechHub ACS Email Sender'
+    description: 'Permissions required for ACS email sending without key management or resource deletion.'
+    type: 'CustomRole'
+    assignableScopes: [resourceGroup.id]
+    permissions: [
+      {
+        actions: [
+          'Microsoft.Communication/CommunicationServices/read'
+          'Microsoft.Communication/CommunicationServices/write'
+          'Microsoft.Communication/EmailServices/write'
+        ]
+        notActions: []
+        dataActions: []
+        notDataActions: []
+      }
+    ]
+  }
+}
+
+// Grant API managed identity access to ACS for sending emails.
+module acsSenderRole './modules/acsEmailSenderRole.bicep' = {
   scope: resourceGroup
-  name: 'acs-data-contributor-role-${deploymentSuffix}'
+  name: 'acs-email-sender-role-${deploymentSuffix}'
   params: {
     communicationServiceName: communicationServiceName
     principalId: identity.outputs.identityPrincipalId
     principalType: 'ServicePrincipal'
+    roleDefinitionId: acsSenderDefinition.id
   }
   dependsOn: [communication]
 }

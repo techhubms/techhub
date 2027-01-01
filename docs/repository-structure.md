@@ -149,6 +149,7 @@ PowerShell automation scripts for development, deployment, and maintenance. All 
 - **`Deploy-Applications.ps1`** - Phase 2 App Service deployment (Bicep, fully standalone)
   - Requires `-ImageTag`; no infrastructure output dependencies
   - Modes: validate, whatif, deploy
+- **`Cleanup-IdentityResources.ps1`** - Removes named obsolete identity resources and superseded grants after successful deployment
 - **`Deploy-Application.ps1`** - Fast image-only update via `az webapp config set`
   - Smoke tests and automatic rollback
   - Requires `-Tag`; used for code-only deploys (skips full Bicep evaluation)
@@ -186,7 +187,7 @@ Azure infrastructure as code (Bicep templates) for Azure App Service deployment:
   - `network.bicep` - VNet, subnets, private DNS zones
   - `openai.bicep` - AI Foundry (OpenAI) account, firewall rules and model deployments
   - `communication.bicep` - Azure Communication Services and the custom email domain used for newsletters
-  - `acsDataContributorRole.bicep`, `kvSecretsUserRole.bicep`, `openAiUserRole.bicep` - RBAC role assignments for managed identities
+  - `acsEmailSenderRole.bicep`, `kvSecretUserRole.bicep`, `openAiUserRole.bicep` - RBAC role assignments for managed identities
   - `acmeDnsZone.bicep` - Azure DNS zone used for ACME DNS-01 challenge delegation
   - `actionGroup.bicep` and `alerts.bicep` - Alert notification target and alert rules
   - `budget.bicep` and `policy.bicep` - Cost budget and Azure Policy assignments

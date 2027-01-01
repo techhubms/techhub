@@ -11,7 +11,7 @@ The infrastructure is deployed in **two strictly separated phases**:
 **Contains ONLY platform-level resources:**
 
 - Networking (VNet, subnets, private endpoints, DNS zones)
-- Identity (production managed identity)
+- Identity (separate production API and Web managed identities)
 - Key Vault (with admin IP firewall rules)
 - PostgreSQL Flexible Server
 - Azure AI Foundry (OpenAI)
@@ -26,7 +26,7 @@ The infrastructure is deployed in **two strictly separated phases**:
 
 **ACS configuration pattern (managed identity):**
 
-- RBAC role (`acsDataContributorRole.bicep`) assigned to the API managed identity in Phase 1
+- Custom ACS email sender role assigned to the API managed identity in Phase 1; the deployment script removes the old ACS-scoped Contributor assignment after the replacement exists
 - Sender address stored in Key Vault secret `techhub-prod-acs-sender-address`, written directly by Bicep in Phase 1
 - Endpoint is a Phase 1 Bicep output (`acsEndpoint`). `Deploy-Infrastructure.ps1` exports it as `NEWSLETTER_ACS_ENDPOINT` and `Sync-KeyVaultSecrets.ps1` stores it in Key Vault secret `techhub-prod-newsletter-acs-endpoint`. Phase 2 only knows the secret name (`acsEndpointSecretName`)
 
@@ -166,6 +166,12 @@ $env:POSTGRES_ADMIN_PASSWORD = "<password>"
 - **Azure Communication Services** - EmailClient uses managed identity instead of connection string
 - **Entra ID admin login** - The Web app proves its identity to the app registration with its managed identity instead of a client secret
 
+Web and API receive only their required individual Key Vault secret grants. Phase 2 removes the
+old API vault-wide Secrets User grant only after the new scoped assignments exist. The production
+Web identity must be trusted by the app registration before Phase 2: follow the operator
+prerequisite in [admin authentication](../docs/admin-authentication.md#signing-in-without-a-client-secret).
+PostgreSQL's API-as-admin and password authentication remain for a separate staged transition.
+
 ### 🔧 When Adding New Azure Services
 
 1. **Check if managed identity is supported** (most Azure services support it)
@@ -178,12 +184,13 @@ $env:POSTGRES_ADMIN_PASSWORD = "<password>"
 
 ```bicep
 // Phase 1: Grant managed identity access to service
-module serviceRole './modules/acsDataContributorRole.bicep' = {
+module serviceRole './modules/acsEmailSenderRole.bicep' = {
   scope: resourceGroup
   params: {
-    serviceName: serviceName
+    communicationServiceName: serviceName
     principalId: identity.outputs.identityPrincipalId
     principalType: 'ServicePrincipal'
+    roleDefinitionId: roleDefinitionId
   }
 }
 

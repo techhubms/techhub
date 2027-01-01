@@ -11,7 +11,7 @@ Describe "Deploy-Infrastructure" {
                     'infra/infrastructure.bicep'                       = '// bicep'
                     'infra/parameters/prod-infrastructure.bicepparam' = $paramsText
                 } }
-            $root = New-ScriptSandbox -Scripts @('Deploy-Infrastructure.ps1') -StubScripts @{ 'Sync-KeyVaultSecrets.ps1' = $SyncStub } -Files $files
+            $root = New-ScriptSandbox -Scripts @('Deploy-Infrastructure.ps1') -StubScripts @{ 'Sync-KeyVaultSecrets.ps1' = $SyncStub; 'Cleanup-IdentityResources.ps1' = (New-RecordingStubScript) } -Files $files
             $sandboxes.Add($root)
             $result = Invoke-ScriptUnderTest (Join-Path $root 'scripts/Deploy-Infrastructure.ps1') $Parameters
             $result | Add-Member -NotePropertyName Sandbox -NotePropertyValue $root -PassThru
@@ -180,6 +180,7 @@ Describe "Deploy-Infrastructure" {
             Should -Invoke Test-AzDeployment -Times 1 -Exactly -ParameterFilter { $Location -eq 'swedencentral' -and $TemplateFile -like '*infra/infrastructure.bicep' }
             Should -Invoke New-AzDeployment -Times 0 -Exactly
             Should -Invoke Remove-AzResource -Times 0 -Exactly
+            @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'Cleanup-IdentityResources' }) | Should -BeNullOrEmpty
         }
 
         It "Exits 1 and prints each validation message when the template is invalid" {
@@ -203,6 +204,7 @@ Describe "Deploy-Infrastructure" {
             Should -Invoke New-AzDeployment -Times 1 -Exactly -ParameterFilter { $WhatIf }
             Should -Invoke Remove-AzResource -Times 0 -Exactly
             Should -Invoke Remove-AzNatGateway -Times 0 -Exactly
+            @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'Cleanup-IdentityResources' }) | Should -BeNullOrEmpty
             $result.Output | Should -Match 'What-If completed'
         }
 
@@ -276,8 +278,9 @@ Describe "Deploy-Infrastructure" {
 
             $result.ExitCode | Should -Be 0
             $env:NEWSLETTER_ACS_ENDPOINT | Should -Be 'https://acs.example.net'
-            @(Get-StubScriptCalls $result.Sandbox) | Should -HaveCount 1
+            @(Get-StubScriptCalls $result.Sandbox) | Should -HaveCount 2
             @(Get-StubScriptCalls $result.Sandbox)[0] | Should -Match '^Sync-KeyVaultSecrets.ps1'
+            @(Get-StubScriptCalls $result.Sandbox)[1] | Should -Match '^Cleanup-IdentityResources.ps1 -Phase Infrastructure'
         }
 
         It "Exits 1 when the secret sync fails" {
@@ -319,7 +322,7 @@ Describe "Deploy-Infrastructure" {
             $result.ExitCode | Should -Be 0
             $result.Output | Should -Match "Reattached — deployment 'techhub-prod-infra-\d{8}-\d{6}' completed successfully"
             $env:NEWSLETTER_ACS_ENDPOINT | Should -Be 'https://acs.reattached.net'
-            @(Get-StubScriptCalls $result.Sandbox) | Should -HaveCount 1
+            @(Get-StubScriptCalls $result.Sandbox) | Should -HaveCount 2
             Should -Invoke Get-AzDeployment -Times 2 -Exactly
         }
 

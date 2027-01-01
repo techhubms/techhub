@@ -117,6 +117,11 @@ resource managedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-
   name: prodIdentityName
 }
 
+resource webIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' existing = {
+  scope: resourceGroup
+  name: 'id-techhub-web-prod'
+}
+
 resource appServicePlan 'Microsoft.Web/serverfarms@2023-12-01' existing = {
   scope: resourceGroup
   name: appServicePlanName
@@ -221,8 +226,8 @@ module webApp './modules/web.bicep' = {
     vnetIntegrationSubnetId: appServiceSubnet.id
     githubRegistryUsername: githubRegistryUsername
     githubRegistryAuthUsername: githubRegistryAuthUsername
-    identityId: managedIdentity.id
-    identityClientId: managedIdentity.properties.clientId
+    identityId: webIdentity.id
+    identityClientId: webIdentity.properties.clientId
     imageTag: webImageTag
     apiBaseUrl: apiApp.outputs.fqdn
     appInsightsConnectionString: appInsights.properties.ConnectionString

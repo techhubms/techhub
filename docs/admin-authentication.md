@@ -108,14 +108,23 @@ Use `Assign-AdminUsers.ps1 -Environment <env>` to assign the admin users to the 
 
 ## Signing in without a client secret
 
-In production no client secret exists. When the Web app exchanges the authorization code for an access token, it proves its identity with a token of the managed identity `id-techhub-prod`, which the app registration trusts through the federated credential `techhub-web-managed-identity`. Nothing in this chain expires. An expired client secret used to break the login with a misleading `405`, because the error page cannot answer the POST from Entra ID.
+In production no client secret exists. The Web app proves its identity with the managed identity
+`id-techhub-web-prod`, trusted through the federated credential `techhub-web-identity-v2`.
+The previous `techhub-web-managed-identity` credential remains in place during the transition.
 
 ```powershell
-# Creates the trust, or repairs it after the managed identity was recreated. Changes nothing when it is already correct.
+# After the new Web identity exists, create or repair its trust.
 ./scripts/Manage-EntraId.ps1 -Environment production
 ```
 
-The trust must exist before the Web app is deployed with these settings. The deployment pipeline does not create it, because its service principal has no rights on app registrations.
+**Release prerequisite:** an operator must deploy Phase 1 to create the Web identity, run the
+command above with Graph permissions, verify its issuer, audience and subject, and set the GitHub
+repository variable `TECHHUB_WEB_FEDERATED_PRINCIPAL_ID` to that identity's principal ID before
+Phase 2. Local deployments set the environment variable of the same name. The Phase 2 script
+compares it with the current identity and fails closed on a missing or mismatched value. The
+deployment service principal cannot manage or verify Graph federation itself. Repeat this process
+if the identity is recreated. Remove the old trust only after verifying the new login and rollback
+plan; the script never removes it.
 
 When the login fails with an `AADSTS70021` or `AADSTS700213` error in the Web app's console logs, the trust does not match the managed identity. Run the script again.
 
@@ -136,7 +145,7 @@ The Bicep templates pass Azure AD configuration as App Service app settings:
 | `AzureAd__TenantId` | Plain app setting from `azureAdTenantId` in `infra/parameters/prod-applications.bicepparam` | Web + API |
 | `AzureAd__ClientId` | Plain app setting from `azureAdClientId` in `infra/parameters/prod-applications.bicepparam` | Web + API |
 | `AzureAd__ClientCredentials__0__SourceType` | `SignedAssertionFromManagedIdentity` | Web only |
-| `AzureAd__ClientCredentials__0__ManagedIdentityClientId` | Client ID of `id-techhub-prod`, read by `applications.bicep` | Web only |
+| `AzureAd__ClientCredentials__0__ManagedIdentityClientId` | Client ID of `id-techhub-web-prod`, read by `applications.bicep` | Web only |
 | `AzureAd__Scopes` | Plain app setting derived in `web.bicep` as `api://<client-id>/Admin.Access` | Web only |
 
 The tenant and client IDs are identifiers, not secrets, so they are committed in the parameter file. `readEnvironmentVariable()` in the parameter files is only used for the image tags and infrastructure inputs such as the PostgreSQL password and admin IPs.

@@ -687,6 +687,8 @@ jobs:
         if: steps.changes.outputs.infra-changed == 'true'
         id: deploy-bicep
         shell: pwsh
+        env:
+          TECHHUB_WEB_FEDERATED_PRINCIPAL_ID: ${{ vars.TECHHUB_WEB_FEDERATED_PRINCIPAL_ID }}
         run: |
           ./scripts/Deploy-Applications.ps1 `
             -Mode deploy `
