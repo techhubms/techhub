@@ -18,9 +18,6 @@
 .PARAMETER Location
     Azure region for deployment metadata. Defaults to 'swedencentral'.
 
-.PARAMETER EnableAcsEmailSenderRole
-    Opt in to the experimental ACS sender role and removal of Contributor after verification.
-
 .EXAMPLE
     ./scripts/Deploy-Infrastructure.ps1 -Mode whatif
     Preview what changes would be made to production infrastructure.
@@ -43,10 +40,7 @@ param(
     [string]$Location = 'swedencentral',
 
     [Parameter(Mandatory = $false)]
-    [switch]$LinkEmailDomain,
-
-    [Parameter(Mandatory = $false)]
-    [switch]$EnableAcsEmailSenderRole
+    [switch]$LinkEmailDomain
 )
 
 $ErrorActionPreference = "Stop"
@@ -120,10 +114,6 @@ function Invoke-InfrastructureDeployment {
     if ($content -notmatch $usingPattern) { throw 'Expected a local Bicep template reference in the infrastructure parameter file.' }
     $templatePath = [System.IO.Path]::GetRelativePath($temporaryDirectory, $Arguments.TemplateFile).Replace('\', '/')
     $content = $content -replace $usingPattern, "using '$templatePath'"
-    $roleSetting = "param enableAcsEmailSenderRole = $($EnableAcsEmailSenderRole.IsPresent.ToString().ToLowerInvariant())"
-    $rolePattern = '(?m)^[ \t]*param[ \t]+enableAcsEmailSenderRole[ \t]*=[^\r\n]*\r?$'
-    if ($content -match $rolePattern) { $content = $content -replace $rolePattern, $roleSetting }
-    else { $content += "`n$roleSetting`n" }
     try {
         Set-Content -LiteralPath $temporaryFile -Value $content
         $effectiveArguments = $Arguments.Clone()
@@ -505,7 +495,6 @@ if ($Mode -eq 'deploy') {
     Write-Step "Cleaning up obsolete identity resources"
     try {
         $cleanupParams = @{ Phase = 'Infrastructure'; TenantId = $context.Tenant.Id; SubscriptionId = $context.Subscription.Id }
-        if ($EnableAcsEmailSenderRole) { $cleanupParams.EnableAcsEmailSenderRole = $true }
         & (Join-Path $PSScriptRoot 'Cleanup-IdentityResources.ps1') @cleanupParams
     } catch {
         Write-Fail "Identity cleanup failed: $_"

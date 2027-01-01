@@ -98,9 +98,6 @@ param linkEmailDomain bool = false
 @description('Create the custom email domain. The deploy script sets this to false once it exists, because re-PUTting it resets its DNS verification.')
 param createEmailDomain bool = true
 
-@description('Opt in to the experimental ACS email sender role after EmailClient authorization has been verified outside production.')
-param enableAcsEmailSenderRole bool = false
-
 @description('Common tags applied to all resources managed by this template')
 param commonTags object = {
   owner: 'techhub-maintainer'
@@ -346,53 +343,14 @@ module communication './modules/communication.bicep' = {
   }
 }
 
-// Microsoft documents these permissions for SMTP; EmailClient authorization remains unverified.
-// The role is assignable only in the production resource group.
-resource acsSenderDefinition 'Microsoft.Authorization/roleDefinitions@2022-04-01' = if (enableAcsEmailSenderRole) {
-  name: guid(subscription().id, resourceGroupName, 'techhub-acs-email-sender')
-  properties: {
-    roleName: 'TechHub ACS Email Sender'
-    description: 'Permissions required for ACS email sending without key management or resource deletion.'
-    type: 'CustomRole'
-    assignableScopes: [resourceGroup.id]
-    permissions: [
-      {
-        actions: [
-          'Microsoft.Communication/CommunicationServices/read'
-          'Microsoft.Communication/CommunicationServices/write'
-          'Microsoft.Communication/EmailServices/write'
-        ]
-        notActions: []
-        dataActions: []
-        notDataActions: []
-      }
-    ]
-  }
-}
-
-// Grant API managed identity access to ACS for sending emails.
-module acsSenderRole './modules/acsEmailSenderRole.bicep' = if (enableAcsEmailSenderRole) {
+// Grant the API managed identity what it needs to send email through ACS.
+module acsSenderRole './modules/acsEmailSenderRole.bicep' = {
   scope: resourceGroup
   name: 'acs-email-sender-role-${deploymentSuffix}'
   params: {
     communicationServiceName: communicationServiceName
     principalId: identity.outputs.identityPrincipalId
     principalType: 'ServicePrincipal'
-    roleDefinitionId: acsSenderDefinition!.id
-  }
-  dependsOn: [communication]
-}
-
-// Preserve the existing assignment name and proven Contributor access unless explicitly opted in.
-module acsContributorRole './modules/acsEmailSenderRole.bicep' = if (!enableAcsEmailSenderRole) {
-  scope: resourceGroup
-  name: 'acs-contributor-role-${deploymentSuffix}'
-  params: {
-    communicationServiceName: communicationServiceName
-    principalId: identity.outputs.identityPrincipalId
-    principalType: 'ServicePrincipal'
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b24988ac-6180-42a0-ab88-20f7382dd24c')
-    assignmentKey: 'Contributor'
   }
   dependsOn: [communication]
 }

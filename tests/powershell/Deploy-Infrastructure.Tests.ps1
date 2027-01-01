@@ -35,8 +35,6 @@ Describe "Deploy-Infrastructure" {
             States        = [System.Collections.Generic.Queue[string]]::new()
             Removed       = [System.Collections.Generic.List[string]]::new()
             ValidationErrors = $null
-            ValidationAcsOptIn = $null
-            DeploymentAcsOptIn = $null
             ValidationParamsFile = $null
             ValidationParamsContent = $null
             DeployBehavior = { [pscustomobject]@{ Outputs = @{ acsEndpoint = [pscustomobject]@{ Value = 'https://acs.example.net' } } } }
@@ -48,13 +46,11 @@ Describe "Deploy-Infrastructure" {
         Mock Test-AzDeployment {
             $az.ValidationParamsFile = $TemplateParameterFile
             $az.ValidationParamsContent = Get-Content $TemplateParameterFile -Raw
-            $az.ValidationAcsOptIn = $az.ValidationParamsContent -match '(?m)^param enableAcsEmailSenderRole = true\s*$'
             $az.ValidationErrors
         }
         Mock New-AzDeployment {
             $az.DeployParams = @{ Name = $Name; Location = $Location; TemplateFile = $TemplateFile; TemplateParameterFile = $TemplateParameterFile }
             if ($TemplateParameterFile -and (Test-Path $TemplateParameterFile)) { $az.ParamsFileAtDeploy = Get-Content $TemplateParameterFile -Raw }
-            $az.DeploymentAcsOptIn = $az.ParamsFileAtDeploy -match '(?m)^param enableAcsEmailSenderRole = true\s*$'
             if (-not $WhatIfPreference) { & $az.DeployBehavior }
         }
         Mock Get-AzResource {
@@ -115,37 +111,18 @@ Describe "Deploy-Infrastructure" {
             Should -Invoke Test-AzDeployment -Times 0 -Exactly
         }
 
-        Context "ACS role opt-in" {
-            It "Uses Contributor by default and does not request the sender role" {
+        Context "Temporary parameter files" {
+            It "Runs cleanup after a deployment" {
                 $result = Start-InfraDeploy @{ Mode = 'deploy' }
                 $result.ExitCode | Should -Be 0
-                $az.ValidationAcsOptIn | Should -BeFalse
-                $az.DeploymentAcsOptIn | Should -BeFalse
-                @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'EnableAcsEmailSenderRole' }) | Should -BeNullOrEmpty
-            }
-
-            It "Passes the explicit opt-in to validation, deployment and cleanup" {
-                $result = Start-InfraDeploy @{ Mode = 'deploy'; EnableAcsEmailSenderRole = $true }
-                $result.ExitCode | Should -Be 0
-                $az.ValidationAcsOptIn | Should -BeTrue
-                $az.DeploymentAcsOptIn | Should -BeTrue
-                @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'Cleanup-IdentityResources.*EnableAcsEmailSenderRole' }) | Should -HaveCount 1
-            }
-
-            It "Includes the opt-in in what-if without running cleanup" {
-                $result = Start-InfraDeploy @{ Mode = 'whatif'; EnableAcsEmailSenderRole = $true }
-                $result.ExitCode | Should -Be 0
-                $az.ValidationAcsOptIn | Should -BeTrue
-                $az.DeploymentAcsOptIn | Should -BeTrue
-                @(Get-StubScriptCalls $result.Sandbox) | Should -BeNullOrEmpty
+                @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'Cleanup-IdentityResources' }) | Should -HaveCount 1
             }
 
             It "Uses correctly rebased temporary parameters and leaves the original file unchanged" {
-                $result = Start-InfraDeploy @{ Mode = 'whatif'; EnableAcsEmailSenderRole = $true }
+                $result = Start-InfraDeploy @{ Mode = 'whatif' }
 
                 $result.ExitCode | Should -Be 0
                 $az.ValidationParamsContent | Should -Match "using '../infra/infrastructure.bicep'"
-                $az.ParamsFileAtDeploy | Should -Match '(?m)^param enableAcsEmailSenderRole = true\s*$'
                 $az.ValidationParamsFile | Should -BeLike "$($result.Sandbox)/.tmp/*"
                 Test-Path $az.ValidationParamsFile | Should -BeFalse
                 Test-Path $az.DeployParams.TemplateParameterFile | Should -BeFalse
@@ -157,7 +134,7 @@ Describe "Deploy-Infrastructure" {
                     $az.ValidationParamsFile = $TemplateParameterFile
                     throw 'native validation failed'
                 }
-                $result = Start-InfraDeploy @{ Mode = 'validate'; EnableAcsEmailSenderRole = $true }
+                $result = Start-InfraDeploy @{ Mode = 'validate' }
 
                 $result.Error.Exception.Message | Should -Match 'native validation failed'
                 $az.ValidationParamsFile | Should -BeLike "$($result.Sandbox)/.tmp/*"

@@ -3,10 +3,9 @@
 .SYNOPSIS
     Removes explicitly identified obsolete identity assignments and resources after deployment.
 .PARAMETER Phase
-    Infrastructure removes the preview identity only after usage checks, and removes the orphan NSG.
+    Infrastructure removes the preview identity only after usage checks, removes the orphan NSG, and
+    removes the API's ACS Contributor assignment once the email sender role is assigned.
     Applications removes the API's vault-wide grant after checking secret-scoped grants.
-.PARAMETER EnableAcsEmailSenderRole
-    Opt in to removing ACS Contributor after the replacement assignment exists.
 .PARAMETER TenantId
     Tenant that was deployed to. Cleanup refuses to run if Azure CLI targets another one.
     Defaults to the Azure CLI tenant.
@@ -18,9 +17,6 @@ param(
     [Parameter(Mandatory = $true)]
     [ValidateSet('Infrastructure', 'Applications')]
     [string]$Phase,
-
-    [Parameter(Mandatory = $false)]
-    [switch]$EnableAcsEmailSenderRole,
 
     [Parameter(Mandatory = $false)]
     [string]$TenantId,
@@ -179,21 +175,19 @@ if ($Phase -eq 'Infrastructure') {
         }
     }
 
-    if ($EnableAcsEmailSenderRole) {
-        $services = @(Invoke-AzJson @('resource', 'list', '--resource-group', $group, '--resource-type', 'Microsoft.Communication/communicationServices'))
-        $acs = @($services | Where-Object { $_.name -eq 'acs-techhub-prod' })
-        if ($acs.Count -ne 1) { throw 'Expected exactly one ACS resource' }
+    # Role assignments only add up, so remove the old Contributor grant once the narrow role is in place.
+    $services = @(Invoke-AzJson @('resource', 'list', '--resource-group', $group, '--resource-type', 'Microsoft.Communication/communicationServices'))
+    $acs = @($services | Where-Object { $_.name -eq 'acs-techhub-prod' })
+    if ($acs.Count -ne 1) { throw 'Expected exactly one ACS resource' }
+    $assignments = @(Get-Assignments $api[0].principalId $acs[0].id)
+    $contributor = @($assignments | Where-Object { $_.scope -ieq $acs[0].id -and $_.roleDefinitionId -imatch "/$contributorRole$" })
+    if ($contributor.Count -gt 0) {
         $roles = @(Invoke-AzJson @('role', 'definition', 'list', '--name', 'TechHub ACS Email Sender', '--scope', $acs[0].id))
         if ($roles.Count -ne 1) { throw 'Expected exactly one ACS sender role definition' }
         $senderRoleId = $roles[0].name
-        $assignments = @(Get-Assignments $api[0].principalId $acs[0].id)
         $sender = @($assignments | Where-Object { $_.scope -ieq $acs[0].id -and $_.roleDefinitionId -imatch "/$senderRoleId$" })
         if ($sender.Count -eq 0) { throw 'ACS sender role not found; keeping Contributor' }
-        foreach ($assignment in $assignments) {
-            if ($assignment.scope -ieq $acs[0].id -and $assignment.roleDefinitionId -imatch "/$contributorRole$") {
-                Remove-Assignment $assignment
-            }
-        }
+        foreach ($assignment in $contributor) { Remove-Assignment $assignment }
     }
 }
 else {
