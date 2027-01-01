@@ -39,25 +39,11 @@ function Get-Assignments {
     return @(Invoke-AzJson @('role', 'assignment', 'list', '--assignee-object-id', $PrincipalId, '--scope', $Scope, '--fill-principal-name', 'false', '--fill-role-definition-name', 'false'))
 }
 
-function Assert-GraphApplicationReadPermission {
-    $token = az account get-access-token --resource-type ms-graph --query accessToken -o tsv
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($token)) { throw 'Cannot obtain a Microsoft Graph token for inventory' }
-    try {
-        $parts = $token.Split('.')
-        if ($parts.Count -ne 3) { throw 'Unexpected token format' }
-        $payload = $parts[1].Replace('-', '+').Replace('_', '/')
-        $payload = $payload.PadRight($payload.Length + ((4 - $payload.Length % 4) % 4), '=')
-        $claims = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload)) | ConvertFrom-Json
-        $permissions = @()
-        $roles = $claims.PSObject.Properties['roles']
-        $scopes = $claims.PSObject.Properties['scp']
-        if ($roles) { $permissions += @($roles.Value) }
-        if ($scopes) { $permissions += @(([string]$scopes.Value).Split(' ')) }
-        if (-not ($permissions -contains 'Application.Read.All' -or $permissions -contains 'Application.ReadWrite.All')) {
-            throw 'Microsoft Graph Application.Read.All permission is required for complete federation inventory'
-        }
-    } finally {
-        $token = $null
+function Assert-GraphApplicationInventoryAttestation {
+    param([string]$PreviewPrincipalId)
+    if ([string]::IsNullOrWhiteSpace($env:TECHHUB_GRAPH_APPLICATION_INVENTORY_CONFIRMED) -or
+        $env:TECHHUB_GRAPH_APPLICATION_INVENTORY_CONFIRMED.Trim() -ine $PreviewPrincipalId) {
+        throw 'Operator must attest tenant-wide Graph Application.Read.All or Application.ReadWrite.All for the cleanup account by setting TECHHUB_GRAPH_APPLICATION_INVENTORY_CONFIRMED to the preview principal ID'
     }
 }
 
@@ -103,7 +89,7 @@ function Assert-PreviewIdentityUnused {
     }
     if (@($inventory.data | Where-Object { $_ }).Count -gt 0) { throw 'Preview identity is referenced by an Azure resource' }
 
-    Assert-GraphApplicationReadPermission
+    Assert-GraphApplicationInventoryAttestation $Preview.principalId
     $next = 'https://graph.microsoft.com/v1.0/applications?$select=id&$top=999'
     while ($next) {
         if ($next -notmatch '^https://graph\.microsoft\.com/v1\.0/') { throw 'Unexpected Graph pagination URL' }

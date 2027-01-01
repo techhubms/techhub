@@ -12,12 +12,11 @@ Describe 'Cleanup-IdentityResources' {
     }
 
     BeforeEach {
-        $savedEnv = Save-EnvironmentVariable @('TECHHUB_PREVIEW_INVENTORY_CONFIRMED')
+        $savedEnv = Save-EnvironmentVariable @('TECHHUB_PREVIEW_INVENTORY_CONFIRMED', 'TECHHUB_GRAPH_APPLICATION_INVENTORY_CONFIRMED')
         $env:TECHHUB_PREVIEW_INVENTORY_CONFIRMED = 'preview'
+        $env:TECHHUB_GRAPH_APPLICATION_INVENTORY_CONFIRMED = 'preview'
         $cli = New-CliFake
         Mock az { Invoke-CliFake -Fake $cli -Command 'az' -Arguments $args }
-        $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('{"roles":["Application.Read.All"]}')).TrimEnd('=').Replace('+', '-').Replace('/', '_')
-        Add-CliRule $cli 'az' '^az account get-access-token' "header.$payload.signature"
         Add-CliRule $cli 'az' '^az account show' '{"id":"subscription","tenantId":"tenant"}'
         Add-CliRule $cli 'az' '^az account list' '[{"id":"subscription","tenantId":"tenant","state":"Enabled"}]'
         Add-CliRule $cli 'az' '^az identity federated-credential list' '[]'
@@ -145,11 +144,38 @@ Describe 'Cleanup-IdentityResources' {
         @(Get-CliCalls $cli '^az (identity delete|role assignment delete)') | Should -BeNullOrEmpty
     }
 
-    It 'Fails closed without Graph application inventory permission' {
-        $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('{"roles":["User.Read.All"]}')).TrimEnd('=').Replace('+', '-').Replace('/', '_')
-        Add-CliRule $cli 'az' '^az account get-access-token' "header.$payload.signature" -First
+    It 'Does not inspect Graph access tokens after explicit permission attestation' {
+        Add-CliRule $cli 'az' '^az account get-access-token' 'opaque-graph-access-token' -First
+
         $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
+
+        $result.Error | Should -BeNullOrEmpty
+        @(Get-CliCalls $cli '^az account get-access-token') | Should -BeNullOrEmpty
+        @(Get-CliCalls $cli '^az rest --method get --url https://graph\.microsoft\.com/v1\.0/applications') | Should -HaveCount 1
+        @(Get-CliCalls $cli '^az identity delete --ids /identity/preview') | Should -HaveCount 1
+    }
+
+    It 'Fails closed without matching tenant-wide Graph permission attestation (<Case>)' -ForEach @(
+        @{ Case = 'missing'; Attestation = $null }
+        @{ Case = 'different identity'; Attestation = 'other' }
+    ) {
+        $env:TECHHUB_GRAPH_APPLICATION_INVENTORY_CONFIRMED = $Attestation
+
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
+
         $result.Error | Should -Not -BeNullOrEmpty
+        $result.Error.Exception.Message | Should -Match 'TECHHUB_GRAPH_APPLICATION_INVENTORY_CONFIRMED'
+        @(Get-CliCalls $cli '^az rest --method get --url https://graph\.microsoft\.com/v1\.0/applications') | Should -BeNullOrEmpty
+        @(Get-CliCalls $cli '^az (identity delete|role assignment delete)') | Should -BeNullOrEmpty
+    }
+
+    It 'Fails closed when Graph denies inventory despite permission attestation' {
+        Add-CliRule $cli 'az' '^az rest --method get --url https://graph\.microsoft\.com/v1\.0/applications' 'denied' -ExitCode 1 -First
+
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
+
+        $result.Error | Should -Not -BeNullOrEmpty
+        $result.Error.Exception.Message | Should -Match 'Azure CLI failed: az rest'
         @(Get-CliCalls $cli '^az (identity delete|role assignment delete)') | Should -BeNullOrEmpty
     }
 
@@ -196,6 +222,7 @@ Describe 'Cleanup-IdentityResources' {
     }
 
     It 'Is safe to rerun after preview identity and NSG are absent' {
+        $env:TECHHUB_GRAPH_APPLICATION_INVENTORY_CONFIRMED = $null
         Add-CliRule $cli 'az' '^az identity list' '[{"name":"id-techhub-prod","principalId":"api","id":"/identity/api"}]' -First
         Add-CliRule $cli 'az' '^az network nsg list' '[]' -First
         $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }

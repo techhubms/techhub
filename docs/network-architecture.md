@@ -278,7 +278,15 @@ check references not represented in Azure Resource Graph, freeze identity attach
 cleanup, and set `TECHHUB_PREVIEW_INVENTORY_CONFIRMED` to the preview identity's
 principal ID as a GitHub repository variable (or local environment variable). The account needs
 subscription-wide Azure Resource Graph and role-assignment read access, plus Microsoft Graph
-`Application.Read.All` or `Application.ReadWrite.All`. Cleanup inventories Azure resource
+`Application.Read.All` or `Application.ReadWrite.All`. After verifying that the account running
+cleanup has this tenant-wide permission, also set `TECHHUB_GRAPH_APPLICATION_INVENTORY_CONFIRMED`
+to the preview principal ID as a GitHub repository variable (or local environment variable).
+`Application.ReadWrite.OwnedBy` and an empty owned-only application list do not establish complete
+inventory permission. Graph access tokens are treated as opaque, so permission is explicitly
+attested rather than inferred from token contents. Attestation does not bypass Graph errors
+or the paginated application and federation inventory. Prefer one-time cleanup by an authorized
+operator over granting CI permanent broad Graph permissions. This attestation is unnecessary
+once the preview identity is absent. Cleanup inventories Azure resource
 references by ARM resource ID and principal ID, plus role assignments across accessible
 subscriptions, including grants inherited from management groups. It also checks the identity's
 own federated credentials and app-registration federated credentials. It aborts on a reference, extra role,
