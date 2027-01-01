@@ -186,7 +186,7 @@ if (-not $context) {
 }
 Write-Ok "Azure PowerShell authenticated (subscription: $($context.Subscription.Name))"
 
-# Secret sync and identity cleanup use Azure CLI, which selects its subscription independently.
+# Secret sync uses Azure CLI, which selects its subscription independently.
 if ($Mode -eq 'deploy') {
     $cliAccountJson = az account show -o json
     if ($LASTEXITCODE -ne 0) {
@@ -304,47 +304,7 @@ if ($Mode -eq 'whatif') {
     Write-Ok "Infrastructure What-If completed"
 }
 
-# Step 3: Remove orphaned Container Apps resources left over from the Container Apps ->
-# App Service migration. Bicep's incremental deployment does not delete resources removed
-# from the template, so the old Container Apps (and their shared Environment) still hold a
-# service association link on 'snet-container-apps' — this blocks network.bicep from
-# removing that subnet from the VNet, failing the deployment below with
-# 'InUseSubnetCannotBeDeleted'. Container Apps must be deleted before the Environment, which
-# must be deleted before the subnet can be freed.
-if ($Mode -eq 'deploy') {
-    Write-Step "Removing decommissioned Container Apps resources"
-    # No -ErrorAction SilentlyContinue: listing zero resources is not an error, and swallowing
-    # real errors here (e.g. auth/RBAC issues) would let the deploy proceed and fail later with
-    # the same subnet-in-use root cause.
-    $containerApps = @(Get-AzResource -ResourceGroupName $resourceGroup -ResourceType 'Microsoft.App/containerApps')
-    if ($containerApps.Count -eq 0) {
-        Write-Detail "No Container Apps present (already removed)"
-    } else {
-        foreach ($containerApp in $containerApps) {
-            Remove-AzResource -ResourceId $containerApp.ResourceId -Force -ErrorAction Stop | Out-Null
-            Write-Ok "Deleted Container App: $($containerApp.Name)"
-        }
-    }
-
-    $containerAppsEnvName = "cae-techhub-prod"
-    try {
-        # Unlike the containerApps list above, Get-AzResource with a Name+ResourceType filter
-        # resolves straight to a GET on that resource ID and throws a terminating 404 once the
-        # environment has already been deleted (e.g. by a previous run) — SilentlyContinue is
-        # needed here so that expected "already removed" runs don't fail the whole deployment.
-        $containerAppsEnv = Get-AzResource -ResourceGroupName $resourceGroup -ResourceType 'Microsoft.App/managedEnvironments' -Name $containerAppsEnvName -ErrorAction SilentlyContinue
-        if ($containerAppsEnv) {
-            Remove-AzResource -ResourceId $containerAppsEnv.ResourceId -Force -ErrorAction Stop | Out-Null
-            Write-Ok "Deleted Container Apps Environment: $containerAppsEnvName"
-        } else {
-            Write-Detail "Container Apps Environment not present (already removed): $containerAppsEnvName"
-        }
-    } catch {
-        Write-Warn "Could not check/remove Container Apps Environment '$containerAppsEnvName': $_"
-    }
-}
-
-# Step 4: Deploy
+# Step 3: Deploy
 if ($Mode -eq 'deploy') {
     Write-Step "Deploying base infrastructure"
 
@@ -418,63 +378,6 @@ if ($Mode -eq 'deploy') {
     }
     Write-Ok "Base infrastructure deployed successfully"
 
-    # Clean up any stale PostgreSQL firewall rules left over from previous infrastructure iterations.
-    # Bicep uses incremental deployments — renaming a rule resource creates the new rule but leaves
-    # the old one as an orphan. 'allow-nat-gateway' was replaced by a PostgreSQL private endpoint.
-    Write-Step "Cleaning up stale PostgreSQL firewall rules"
-    $postgresServer = "psql-techhub-prod"
-    $staleRules = @("allow-container-apps-subnet", "allow-container-apps-static-ip", "allow-nat-gateway")
-    foreach ($ruleName in $staleRules) {
-        try {
-            $rule = Get-AzPostgreSqlFlexibleServerFirewallRule `
-                -ResourceGroupName $resourceGroup `
-                -ServerName $postgresServer `
-                -Name $ruleName `
-                -ErrorAction SilentlyContinue
-            if ($rule) {
-                Remove-AzPostgreSqlFlexibleServerFirewallRule `
-                    -ResourceGroupName $resourceGroup `
-                    -ServerName $postgresServer `
-                    -Name $ruleName
-                Write-Ok "Deleted stale rule: $ruleName"
-            } else {
-                Write-Detail "Rule not present (already clean): $ruleName"
-            }
-        } catch {
-            Write-Warn "Could not check/remove rule '$ruleName': $_"
-        }
-    }
-
-    # Remove the decommissioned NAT Gateway and its public IP — replaced by a PostgreSQL
-    # private endpoint. Bicep's incremental deployment does not delete resources removed
-    # from the template, so these must be deleted explicitly after the subnet's NAT Gateway
-    # association has been dropped by the deployment above.
-    Write-Step "Removing decommissioned NAT Gateway resources"
-    $natGatewayName = "natgw-techhub-prod"
-    $natGatewayPublicIpName = "pip-nat-techhub-prod"
-    try {
-        $natGateway = Get-AzNatGateway -ResourceGroupName $resourceGroup -Name $natGatewayName -ErrorAction SilentlyContinue
-        if ($natGateway) {
-            Remove-AzNatGateway -ResourceGroupName $resourceGroup -Name $natGatewayName -Force
-            Write-Ok "Deleted NAT Gateway: $natGatewayName"
-        } else {
-            Write-Detail "NAT Gateway not present (already removed): $natGatewayName"
-        }
-    } catch {
-        Write-Warn "Could not check/remove NAT Gateway '$natGatewayName': $_"
-    }
-    try {
-        $natGatewayIp = Get-AzPublicIpAddress -ResourceGroupName $resourceGroup -Name $natGatewayPublicIpName -ErrorAction SilentlyContinue
-        if ($natGatewayIp) {
-            Remove-AzPublicIpAddress -ResourceGroupName $resourceGroup -Name $natGatewayPublicIpName -Force
-            Write-Ok "Deleted NAT Gateway public IP: $natGatewayPublicIpName"
-        } else {
-            Write-Detail "NAT Gateway public IP not present (already removed): $natGatewayPublicIpName"
-        }
-    } catch {
-        Write-Warn "Could not check/remove NAT Gateway public IP '$natGatewayPublicIpName': $_"
-    }
-
     # Store the ACS endpoint in Key Vault so Deploy-Applications.ps1 can reference it
     # without needing to read infrastructure deployment outputs.
     $acsEndpoint = $infraResult[0].Outputs["acsEndpoint"].Value
@@ -491,15 +394,6 @@ if ($Mode -eq 'deploy') {
         exit 1
     }
     Write-Ok "Secrets synced"
-
-    Write-Step "Cleaning up obsolete identity resources"
-    try {
-        $cleanupParams = @{ Phase = 'Infrastructure'; TenantId = $context.Tenant.Id; SubscriptionId = $context.Subscription.Id }
-        & (Join-Path $PSScriptRoot 'Cleanup-IdentityResources.ps1') @cleanupParams
-    } catch {
-        Write-Fail "Identity cleanup failed: $_"
-        exit 1
-    }
 }
 
 # ============================================================================

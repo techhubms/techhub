@@ -122,51 +122,11 @@ command above with Graph permissions, verify its issuer, audience and subject, a
 repository variable `TECHHUB_WEB_FEDERATED_PRINCIPAL_ID` to that identity's principal ID before
 Phase 2. Local deployments set the environment variable of the same name. The Phase 2 script
 compares it with the current identity and fails closed on a missing or mismatched value. This gate
-does not verify Graph federation itself; Phase 1's separate preview-identity cleanup requires
-Graph application read access. Repeat this process
+does not verify Graph federation itself. Repeat this process
 if the identity is recreated. The script never removes credentials: remove a stale trust only after
 verifying the new login.
 
-### Guided identity cutover
-
-[Initialize-IdentityCutover.ps1](../scripts/Initialize-IdentityCutover.ps1) prepares the identity
-separation before the deployment PR is merged. Run it from that PR's checkout, with Azure CLI,
-Azure PowerShell and GitHub CLI authenticated. Both Azure contexts must match the repository's
-deployment tenant and subscription. The operator needs Phase 1 deployment/RBAC and Key Vault
-permissions, production app-registration management permission, and repository-variable write access.
-
-```powershell
-# Safe default: check prerequisites and preview Phase 1.
-./scripts/Initialize-IdentityCutover.ps1
-
-# Only after independently verifying both inventory prerequisites:
-./scripts/Initialize-IdentityCutover.ps1 -Mode deploy -ConfirmTenantInventory -ConfirmGraphApplicationRead
-```
-
-The confirmation switches attest the prerequisites in
-[Network Architecture](network-architecture.md#deploy-order): complete tenant subscription coverage,
-references outside Resource Graph, frozen preview identity attachments, and tenant-wide Graph
-application-read capability for the cleanup account. Visible subscriptions and a successful
-owned-only application listing cannot establish these facts. The script does not infer permissions
-from tokens or grant them. It prompts before production changes.
-
-The script reads existing admin-IP configuration from GitHub and the PostgreSQL admin password
-from Key Vault unless already supplied locally. It never prints the password and restores
-the process environment afterward. Deploy mode runs Phase 1 and its guarded cleanup, verifies that
-the preview identity is gone, repairs Web federation, and checks the configured app's exact issuer,
-subject and audience before publishing `TECHHUB_WEB_FEDERATED_PRINCIPAL_ID`. It does not deploy
-application sites, remove the previous trust, merge the PR, or persist cleanup attestations in CI.
-Phase 1 supplies the ACS opt-in through temporary Bicep parameter files, not dynamic PowerShell
-arguments. Validation, preview and deployment use the same opt-in value. Original parameter files
-remain unchanged and temporary files are removed even if an Azure command fails.
-If a stage fails, stop before merging and resolve the reported error. Phase 1 changes may already
-have applied; rerunning is supported.
-
-After a successful bootstrap, wait for PR CI, merge, and verify production CD and E2E tests before
-proceeding to network segmentation. The merge starts production CD automatically. CI does not need
-broad Graph permissions for preview cleanup once the preview identity is absent.
-
-When the login fails with an `AADSTS70021` or `AADSTS700213` error in the Web app's console logs, the trust does not match the managed identity. Run the script again.
+When the login fails with an `AADSTS70021` or `AADSTS700213` error in the Web app's console logs, the trust does not match the managed identity. Run `Manage-EntraId.ps1 -Environment production` again.
 
 ## Secret Rotation
 

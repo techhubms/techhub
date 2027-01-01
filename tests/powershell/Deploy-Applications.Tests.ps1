@@ -5,13 +5,13 @@ Describe "Deploy-Applications" {
         $envNames = @('API_IMAGE_TAG', 'WEB_IMAGE_TAG', 'TECHHUB_WEB_FEDERATED_PRINCIPAL_ID')
 
         function Start-AppsDeploy {
-            param([hashtable]$Parameters = @{}, [switch]$OmitTemplates, [string]$CleanupScript = (New-RecordingStubScript))
+            param([hashtable]$Parameters = @{}, [switch]$OmitTemplates)
             $files = if ($OmitTemplates) { @{} } else { @{
                     'infra/applications.bicep'                       = '// bicep'
                     'infra/parameters/prod-applications.bicepparam' = "using '../applications.bicep'"
                     'infra/modules/wildcardCert.bicep'               = '// bicep'
                 } }
-            $root = New-ScriptSandbox -Scripts @('Deploy-Applications.ps1') -StubScripts @{ 'Cleanup-IdentityResources.ps1' = $CleanupScript } -Files $files
+            $root = New-ScriptSandbox -Scripts @('Deploy-Applications.ps1') -Files $files
             $sandboxes.Add($root)
             $result = Invoke-ScriptUnderTest (Join-Path $root 'scripts/Deploy-Applications.ps1') $Parameters
             $result | Add-Member -NotePropertyName Sandbox -NotePropertyValue $root -PassThru
@@ -180,7 +180,6 @@ Describe "Deploy-Applications" {
             $result.ExitCode | Should -Be 0
             Should -Invoke Test-AzDeployment -Times 1 -Exactly -ParameterFilter { $TemplateFile -like '*infra/applications.bicep' }
             Should -Invoke New-AzDeployment -Times 0 -Exactly
-            @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'Cleanup-IdentityResources' }) | Should -BeNullOrEmpty
             @(Get-CliCalls $cli '^az identity show') | Should -BeNullOrEmpty
         }
 
@@ -200,7 +199,6 @@ Describe "Deploy-Applications" {
             Should -Invoke New-AzDeployment -Times 1 -Exactly -ParameterFilter { $WhatIf }
             Should -Invoke Get-AzResource -Times 0 -Exactly
             Should -Invoke New-AzRoleAssignment -Times 0 -Exactly
-            @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'Cleanup-IdentityResources' }) | Should -BeNullOrEmpty
             @(Get-CliCalls $cli '^az identity show') | Should -BeNullOrEmpty
         }
 
@@ -216,12 +214,6 @@ Describe "Deploy-Applications" {
 
     Context "Deploy mode" {
         It "Deploys the sites with a timestamped name when all wildcard certificates already exist" {
-            Mock New-AzDeployment {
-                $az.TagAtDeploy = $env:API_IMAGE_TAG
-                $root = Split-Path (Split-Path $TemplateFile)
-                Add-Content -LiteralPath (Join-Path $root 'scripts/stub-calls.log') -Value 'site-deployment-complete'
-            }
-
             $result = Start-AppsDeploy @{ Mode = 'deploy'; ImageTag = '20260501120000' }
 
             $result.ExitCode | Should -Be 0
@@ -229,10 +221,6 @@ Describe "Deploy-Applications" {
             Should -Invoke New-AzRoleAssignment -Times 0 -Exactly
             Should -Invoke New-AzResourceGroupDeployment -Times 0 -Exactly
             $result.Output | Should -Match 'All wildcard certificates present'
-            @(Get-StubScriptCalls $result.Sandbox) | Should -Be @(
-                'site-deployment-complete'
-                'Cleanup-IdentityResources.ps1 -Phase Applications -TenantId tenant -SubscriptionId subscription'
-            )
         }
 
         It "Deploys nothing when Azure CLI targets another <Field>" -ForEach @(
@@ -247,19 +235,6 @@ Describe "Deploy-Applications" {
             $result.Output | Should -Match 'different tenant or subscription'
             Should -Invoke New-AzDeployment -Times 0 -Exactly
             @(Get-CliCalls $cli '^az identity show') | Should -BeNullOrEmpty
-            @(Get-StubScriptCalls $result.Sandbox) | Should -BeNullOrEmpty
-        }
-
-        It "Fails deployment when Applications cleanup throws" {
-            $cleanupScript = (New-RecordingStubScript).Replace('exit 0', "throw 'cleanup denied'")
-
-            $result = Start-AppsDeploy @{ Mode = 'deploy'; ImageTag = 't1' } -CleanupScript $cleanupScript
-
-            $result.ExitCode | Should -Be 1
-            $result.Output | Should -Match 'Identity cleanup failed:.*cleanup denied'
-            $result.Output | Should -Not -Match 'Application Deployment DEPLOY Complete'
-            Should -Invoke New-AzDeployment -Times 1 -Exactly
-            @(Get-StubScriptCalls $result.Sandbox) | Should -Be @('Cleanup-IdentityResources.ps1 -Phase Applications -TenantId tenant -SubscriptionId subscription')
         }
 
         It "Exits 1 when the deployment fails" {
@@ -269,7 +244,6 @@ Describe "Deploy-Applications" {
 
             $result.ExitCode | Should -Be 1
             $result.Output | Should -Match 'App Service sites deployment failed'
-            @(Get-StubScriptCalls $result.Sandbox | Where-Object { $_ -match 'Cleanup-IdentityResources' }) | Should -BeNullOrEmpty
         }
 
         It "Imports only the missing certificates after granting Key Vault roles to the App Service provider" {

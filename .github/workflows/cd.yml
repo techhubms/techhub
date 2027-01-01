@@ -648,26 +648,6 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
           enable-AzPSSession: true
 
-      - name: Install Az.PostgreSql module
-        if: steps.changes.outputs.infra-changed == 'true'
-        shell: pwsh
-        run: |
-          # PowerShell Gallery downloads fail intermittently ("Source Location ... is not valid"), so retry with backoff
-          $maxAttempts = 5
-          for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
-            try {
-              Install-Module Az.PostgreSql -Force -Scope CurrentUser -Repository PSGallery -ErrorAction Stop
-              Write-Host "Az.PostgreSql $((Get-InstalledModule Az.PostgreSql).Version) installed (attempt $attempt)"
-              break
-            }
-            catch {
-              if ($attempt -eq $maxAttempts) { throw }
-              $delay = 15 * $attempt
-              Write-Warning "Attempt $attempt/$maxAttempts failed: $($_.Exception.Message). Retrying in $delay s..."
-              Start-Sleep -Seconds $delay
-            }
-          }
-
       - name: Deploy infrastructure (Phase 1)
         if: steps.changes.outputs.infra-changed == 'true'
         shell: pwsh
@@ -679,11 +659,7 @@ jobs:
           GHCR_PAT: ${{ secrets.GHCR_PAT }}
           NEWSLETTER_UNSUBSCRIBE_SECRET: ${{ secrets.NEWSLETTER_UNSUBSCRIBE_SECRET }}
           E2E_BYPASS_TOKEN: ${{ secrets.E2E_BYPASS_TOKEN }}
-          TECHHUB_DEPLOY_VARIABLES: ${{ toJSON(vars) }}
         run: |
-          $deployVariables = $env:TECHHUB_DEPLOY_VARIABLES | ConvertFrom-Json -AsHashtable
-          $env:TECHHUB_PREVIEW_INVENTORY_CONFIRMED = [string]$deployVariables['TECHHUB_PREVIEW_INVENTORY_CONFIRMED']
-          $env:TECHHUB_GRAPH_APPLICATION_INVENTORY_CONFIRMED = [string]$deployVariables['TECHHUB_GRAPH_APPLICATION_INVENTORY_CONFIRMED']
           ./scripts/Deploy-Infrastructure.ps1 -Mode deploy
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
