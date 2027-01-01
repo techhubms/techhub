@@ -24,6 +24,7 @@ Every script in `scripts/` has a test file named after it (`TechHubRunner.psm1` 
 | `Normalize-Images.Tests.ps1` | `Normalize-Images.ps1` |
 | `Renew-WildcardCertificates.Tests.ps1` | `Renew-WildcardCertificates.ps1` |
 | `Restore-Database.Tests.ps1` | `Restore-Database.ps1` |
+| `Set-DatabaseLeastPrivilege.Tests.ps1` | `Set-DatabaseLeastPrivilege.ps1` |
 | `Setup-OidcAuthentication.Tests.ps1` | `Setup-OidcAuthentication.ps1` |
 | `Setup-UserSecrets.Tests.ps1` | `Setup-UserSecrets.ps1` |
 | `Sync-KeyVaultSecrets.Tests.ps1` | `Sync-KeyVaultSecrets.ps1` |

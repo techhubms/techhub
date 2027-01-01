@@ -51,7 +51,25 @@ Conflicting `TECHHUB_PROD_DB_ENTRA_USER` and `TECHHUB_PROD_DB_CONNECTION_STRING`
 
 For password-based dumps, the caller's `PGSSLROOTCERT` is preserved when the connection string omits `Root Certificate`. Explicit certificate settings override it only for the dump; the original value is restored even if dumping fails.
 
-**Remaining privilege transition:** the API identity is still the server's Entra administrator because it also runs startup migrations. Before removing that administrator or disabling server password authentication, establish an independent operations Entra administrator, prove local token-based dump access, and provision a non-administrator API role with ownership/DDL permissions for future startup migrations. Transfer existing application-object ownership before switching identities; removing the old administrator first can break both application startup and database recovery. These operations require a staged, separately validated rollout. Do not apply migrations manually.
+## Database Roles
+
+| Role | Used by | Rights |
+|------|---------|--------|
+| `id-techhub-prod` | The API, with managed-identity tokens | Not an administrator. Owns the application schema, so startup migrations can create and change objects |
+| `techhub-db-admins` (Entra group) | Operators, with their own Entra tokens | Server administrator: dumps, role management |
+| `techhubadmin` (password) | Restores and emergencies | Server administrator |
+
+[Set-DatabaseLeastPrivilege.ps1](../scripts/Set-DatabaseLeastPrivilege.ps1) puts the API role in that state and checks it. Run it as a member of `techhub-db-admins`:
+
+```powershell
+./scripts/Set-DatabaseLeastPrivilege.ps1 -EntraUser techhub-db-admins                   # report only
+./scripts/Set-DatabaseLeastPrivilege.ps1 -EntraUser techhub-db-admins -Mode apply
+./scripts/Set-DatabaseLeastPrivilege.ps1 -EntraUser techhub-db-admins -Mode rollback    # give admin rights back
+```
+
+A newly deployed server has no role for the API yet, so the API cannot sign in until `apply` has run once. Objects restored or created by the password administrator belong to that administrator; run `apply` again to hand them to the API.
+
+The Bicep templates declare only the operations group as Entra administrator. Never delete an application's Entra administrator entry in Azure while it is listed, because Azure implements that as `DROP ROLE`. `apply` removes the API from the list by clearing its administrator flag.
 
 ## Database Schema
 
