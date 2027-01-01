@@ -149,7 +149,7 @@ PowerShell automation scripts for development, deployment, and maintenance. All 
 - **`Deploy-Applications.ps1`** - Phase 2 App Service deployment (Bicep, fully standalone)
   - Requires `-ImageTag`; no infrastructure output dependencies
   - Modes: validate, whatif, deploy
-- **`Cleanup-IdentityResources.ps1`** - Checks identity references and federation before removing named obsolete resources; ACS Contributor removal is opt-in
+- **`Cleanup-IdentityResources.ps1`** - Checks identity references and federation before removing named obsolete resources and superseded role assignments
 - **`Deploy-Application.ps1`** - Fast image-only update via `az webapp config set`
   - Smoke tests and automatic rollback
   - Requires `-Tag`; used for code-only deploys (skips full Bicep evaluation)

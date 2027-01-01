@@ -232,16 +232,12 @@ outbound newsletter email delivery.
   4. Every PUT of the domain resets its verification to `NotStarted`, which breaks linking. When the
      domain already exists, `Deploy-Infrastructure.ps1` therefore sets `createEmailDomain = false` so
      later deployments leave it alone.
-- **Authentication**: RBAC — the existing ACS-scoped `Contributor` role remains assigned to
-  `id-techhub-prod` by default; the API acquires its token via `DefaultAzureCredential`.
-  An experimental `TechHub ACS Email Sender` custom role and Contributor removal are available
-  only by explicitly opting in with `-EnableAcsEmailSenderRole` or setting the GitHub repository
-  variable `TECHHUB_ENABLE_ACS_EMAIL_SENDER_ROLE` to `true`. Microsoft documents its permissions
-  for [SMTP](https://learn.microsoft.com/azure/communication-services/quickstarts/email/send-email-smtp/smtp-authentication#assign-a-role-to-the-microsoft-entra-application),
-  **not** for this application's EmailClient. Do not opt in until EmailClient authorization is
-  established by an authoritative source and validated in an isolated non-production ACS
-  environment. Communication Services write still permits management changes. The default does
-  not remove Contributor or create the experimental role. No ACS connection string or key is used.
+- **Authentication**: RBAC — `id-techhub-prod` holds the custom `TechHub ACS Email Sender` role
+  on the Communication Service only, and the API acquires its token via `DefaultAzureCredential`.
+  The role has `CommunicationServices/read`, `CommunicationServices/write` and `EmailServices/write`.
+  Sending is refused without `CommunicationServices/write`, which also allows changing the
+  service's properties, but not reading or regenerating keys, deleting it or managing access. No
+  ACS connection string or key is used.
 - **Endpoint URL**: Stored in Key Vault as `techhub-prod-newsletter-acs-endpoint`. The URL is
   captured from the infrastructure Bicep output and synced to Key Vault by `Deploy-Infrastructure.ps1`
   via `Sync-KeyVaultSecrets.ps1` after every infrastructure deployment.
@@ -317,8 +313,7 @@ The [guided bootstrap](admin-authentication.md#guided-identity-cutover) combines
 guarded preview cleanup and verified federation publication without granting CI Graph permissions.
 Its default mode previews Phase 1 only. Existing
 secrets must exist before Phase 1 can create their scoped assignments. The deployment principal
-needs permission to create role assignments and, only for the experimental ACS opt-in, the custom
-role definition. Before Phase 1 can remove the named preview identity, an operator must confirm
+needs permission to create role assignments and the custom email sender role definition. Before Phase 1 can remove the named preview identity, an operator must confirm
 that the deployment account can inventory **every subscription in the tenant**, independently
 check references not represented in Azure Resource Graph, freeze identity attachments during
 cleanup, and set `TECHHUB_PREVIEW_INVENTORY_CONFIRMED` to the preview identity's

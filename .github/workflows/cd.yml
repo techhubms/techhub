@@ -684,8 +684,7 @@ jobs:
           $deployVariables = $env:TECHHUB_DEPLOY_VARIABLES | ConvertFrom-Json -AsHashtable
           $env:TECHHUB_PREVIEW_INVENTORY_CONFIRMED = [string]$deployVariables['TECHHUB_PREVIEW_INVENTORY_CONFIRMED']
           $env:TECHHUB_GRAPH_APPLICATION_INVENTORY_CONFIRMED = [string]$deployVariables['TECHHUB_GRAPH_APPLICATION_INVENTORY_CONFIRMED']
-          $enableAcsEmailSenderRole = $deployVariables['TECHHUB_ENABLE_ACS_EMAIL_SENDER_ROLE'] -ceq 'true'
-          ./scripts/Deploy-Infrastructure.ps1 -Mode deploy -EnableAcsEmailSenderRole:$enableAcsEmailSenderRole
+          ./scripts/Deploy-Infrastructure.ps1 -Mode deploy
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Deploy applications via Bicep (full deploy)

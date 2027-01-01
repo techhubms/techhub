@@ -55,7 +55,7 @@ Describe 'Cleanup-IdentityResources' {
     AfterEach { Restore-EnvironmentVariable $savedEnv }
 
     It 'Deletes only the named orphan, preview identity and its vault grant, and superseded ACS role' {
-        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure'; EnableAcsEmailSenderRole = $true }
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
         $result.Error | Should -BeNullOrEmpty
         @(Get-CliCalls $cli '^az role assignment delete') | Should -HaveCount 2
         @(Get-CliCalls $cli '^az role assignment delete --ids /assign/preview-vault') | Should -HaveCount 1
@@ -83,10 +83,11 @@ Describe 'Cleanup-IdentityResources' {
         $queries | Where-Object { $_ -notmatch '--subscription subscription' } | Should -BeNullOrEmpty
     }
 
-    It 'Keeps Contributor by default without looking up the experimental role' {
+    It 'Does nothing with ACS roles once Contributor is gone' {
+        Add-CliRule $cli 'az' '^az role assignment list .*--assignee-object-id api' (ConvertTo-Json -InputObject @((New-TestAssignment '/assign/acs-new' $acs 'custom-role'))) -First
         $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
         $result.Error | Should -BeNullOrEmpty
-        @(Get-CliCalls $cli '^az role assignment delete --ids /assign/acs-old') | Should -BeNullOrEmpty
+        @(Get-CliCalls $cli '^az role assignment delete --ids /assign/acs') | Should -BeNullOrEmpty
         @(Get-CliCalls $cli '^az role definition list') | Should -BeNullOrEmpty
     }
 
@@ -248,7 +249,7 @@ Describe 'Cleanup-IdentityResources' {
 
     It 'Keeps an NSG associated with a subnet' {
         Add-CliRule $cli 'az' '^az network nsg list' '[{"name":"nsg-snet-private-endpoints","id":"/nsg/orphan","subnets":[{"id":"/subnet"}]}]' -First
-        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure'; EnableAcsEmailSenderRole = $true }
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
         $result.Error | Should -BeNullOrEmpty
         @(Get-CliCalls $cli '^az network nsg delete') | Should -BeNullOrEmpty
     }
@@ -272,7 +273,7 @@ Describe 'Cleanup-IdentityResources' {
 
     It 'Does not delete Contributor when the narrower assignment is missing' {
         Add-CliRule $cli 'az' '^az role assignment list .*--assignee-object-id api' (ConvertTo-Json -InputObject @((New-TestAssignment '/assign/acs-old' $acs $contributorRole))) -First
-        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure'; EnableAcsEmailSenderRole = $true }
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
         $result.Error | Should -Not -BeNullOrEmpty
         @(Get-CliCalls $cli '^az role assignment delete --ids /assign/acs-old') | Should -BeNullOrEmpty
     }
