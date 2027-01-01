@@ -159,6 +159,7 @@ PowerShell automation scripts for development, deployment, and maintenance. All 
 #### Identity, secrets, and certificates
 
 - **`Manage-EntraId.ps1`** - Creates the Entra ID app registration (localhost, production) and lets the production one trust the managed identity
+- **`Initialize-IdentityCutover.ps1`** - Safe-by-default Phase 1 preview and guarded identity bootstrap, with verified Web federation before publishing its GitHub release gate
 - **`Assign-AdminUsers.ps1`** - Assigns admin users to the Entra ID enterprise app
 - **`Setup-OidcAuthentication.ps1`** - Configures GitHub Actions OIDC federated credentials and repository variables
 - **`Sync-KeyVaultSecrets.ps1`** - Writes application secrets from environment variables to Key Vault

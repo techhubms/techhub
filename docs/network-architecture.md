@@ -269,7 +269,10 @@ PostgreSQL.
 No shared or staging resource groups. Everything lives in `rg-techhub-prod`.
 
 The identity cutover also requires the operator federation step in
-[Admin Authentication](admin-authentication.md#signing-in-without-a-client-secret). Existing
+[Admin Authentication](admin-authentication.md#signing-in-without-a-client-secret).
+The [guided bootstrap](admin-authentication.md#guided-identity-cutover) combines Phase 1,
+guarded preview cleanup and verified federation publication without granting CI Graph permissions.
+Its default mode previews Phase 1 only. Existing
 secrets must exist before Phase 1 can create their scoped assignments. The deployment principal
 needs permission to create role assignments and, only for the experimental ACS opt-in, the custom
 role definition. Before Phase 1 can remove the named preview identity, an operator must confirm
