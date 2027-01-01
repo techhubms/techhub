@@ -101,6 +101,26 @@ Describe 'Cleanup-IdentityResources' {
         @(Get-CliCalls $cli '^az (identity delete|role assignment delete)') | Should -BeNullOrEmpty
     }
 
+    It 'Does not mistake the production identity for the preview identity sharing its ARM ID prefix' {
+        $previewId = '/identity/id-techhub-pr'
+        $identities = @(
+            @{ name = 'id-techhub-prod'; principalId = 'api'; id = '/identity/id-techhub-prod' }
+            @{ name = 'id-techhub-pr'; principalId = 'preview'; id = $previewId }
+        )
+        Add-CliRule $cli 'az' '^az identity list' (ConvertTo-Json -InputObject $identities) -First
+        $reference = @{
+            data = @(@{ id = '/production-api'; properties = @{ keyVaultReferenceIdentity = '/identity/id-techhub-prod' } })
+            resultTruncated = 'false'
+        }
+        Add-CliRule $cli 'az' "^az rest --method post --url https://management\.azure\.com/providers/Microsoft\.ResourceGraph.*contains '$previewId'" (ConvertTo-Json $reference -Depth 5 -Compress) -First
+
+        $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }
+
+        $result.Error | Should -BeNullOrEmpty
+        @(Get-CliCalls $cli '^az identity delete --ids /identity/id-techhub-pr$') | Should -HaveCount 1
+        @(Get-CliCalls $cli '^az identity delete --ids /identity/id-techhub-prod$') | Should -BeNullOrEmpty
+    }
+
     It 'Refuses to delete an identity with its own federated credentials' {
         Add-CliRule $cli 'az' '^az identity federated-credential list' '[{"name":"active"}]' -First
         $result = Invoke-ScriptUnderTest $scriptPath @{ Phase = 'Infrastructure' }

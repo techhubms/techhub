@@ -80,7 +80,8 @@ function Assert-PreviewIdentityUnused {
         }
     }
 
-    $query = "Resources | where tostring(identity) contains '$($Preview.id)' or tostring(properties) contains '$($Preview.id)' or tostring(identity) contains '$($Preview.principalId)' or tostring(properties) contains '$($Preview.principalId)' | where id !~ '$($Preview.id)' | project id, type, name | limit 1"
+    # Match complete JSON strings so id-techhub-pr cannot match id-techhub-prod.
+    $query = "Resources | where tostring(identity) contains '`"$($Preview.id)`"' or tostring(properties) contains '`"$($Preview.id)`"' or tostring(identity) contains '$($Preview.principalId)' or tostring(properties) contains '$($Preview.principalId)' | where id !~ '$($Preview.id)' | project id, type, name | limit 1"
     $body = @{ subscriptions = $subscriptions; query = $query; options = @{ resultFormat = 'objectArray' } } | ConvertTo-Json -Depth 5 -Compress
     $inventory = Invoke-AzJson @('rest', '--method', 'post', '--url', 'https://management.azure.com/providers/Microsoft.ResourceGraph/resources?api-version=2021-03-01', '--body', $body)
     if (-not $inventory.PSObject.Properties['data'] -or -not $inventory.PSObject.Properties['resultTruncated'] -or

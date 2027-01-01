@@ -287,7 +287,7 @@ attested rather than inferred from token contents. Attestation does not bypass G
 or the paginated application and federation inventory. Prefer one-time cleanup by an authorized
 operator over granting CI permanent broad Graph permissions. This attestation is unnecessary
 once the preview identity is absent. Cleanup inventories Azure resource
-references by ARM resource ID and principal ID, plus role assignments across accessible
+references by complete ARM resource ID and principal ID (not identity-name prefixes), plus role assignments across accessible
 subscriptions, including grants inherited from management groups. It also checks the identity's
 own federated credentials and app-registration federated credentials. It aborts on a reference, extra role,
 incomplete inventory, non-enabled visible subscription, missing permission or missing attestation;
