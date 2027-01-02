@@ -9,7 +9,8 @@ namespace TechHub.Infrastructure.Tests.Repositories;
 
 /// <summary>
 /// Integration tests for 071_getting_started_token_billing.sql, which replaces premium requests with token-based billing in the
-/// getting started guide and the features catalog. Each test puts the old text back inside a transaction that is rolled back.
+/// getting started guide and the features catalog, and brings the guide's chat modes up to date.
+/// Each test puts the old text back inside a transaction that is rolled back.
 /// </summary>
 public class GettingStartedBillingMigrationTests : IClassFixture<DatabaseFixture<GettingStartedBillingMigrationTests>>
 {
@@ -26,6 +27,12 @@ public class GettingStartedBillingMigrationTests : IClassFixture<DatabaseFixture
         - **Business** - Organization-level management, policy controls, and IP indemnity
         """;
 
+    private const string OldStep3 = """
+        ![Mode picker in VS Code](/images/github-copilot/modes-picker.png)
+
+        ### Plan Mode
+        """;
+
     private const string OldStep4 = """
         ### Premium Requests
 
@@ -39,6 +46,7 @@ public class GettingStartedBillingMigrationTests : IClassFixture<DatabaseFixture
     private const string OldFeature = "A monthly allowance of requests that unlock the most capable frontier models.";
 
     private const string Step1Title = "Step 1: Getting a GitHub Copilot License";
+    private const string Step3Title = "Step 3: Choosing the Chat Mode";
     private const string Step4Title = "Step 4: Choosing the Right Model";
 
     private static readonly JsonSerializerOptions _webJson = new(JsonSerializerDefaults.Web);
@@ -52,27 +60,32 @@ public class GettingStartedBillingMigrationTests : IClassFixture<DatabaseFixture
     {
         // Arrange
         using var transaction = _fixture.Connection.BeginTransaction();
-        await SeedGuideAsync(OldStep1, OldStep4, transaction);
+        await SeedGuideAsync(OldStep1, OldStep3, OldStep4, transaction);
 
         // Act
         await RunMigrationAsync(transaction);
 
         // Assert
         var guide = await ReadGuideAsync(transaction);
-        guide.Sections.Select(s => s.Title).Should().Equal(Step1Title, Step4Title, "Step 5: Writing Effective Prompts");
+        guide.Sections.Select(s => s.Title).Should().Equal(Step1Title, Step3Title, Step4Title, "Step 5: Writing Effective Prompts");
 
         guide.Sections[0].Content.Should()
             .Contain("1,500 AI credits").And.Contain("IP indemnity")
             .And.NotContain("Unlimited completions and chat").And.NotContain("completions and chat messages");
 
         guide.Sections[1].Content.Should()
+            .Contain("(/images/github-copilot/agents.png)").And.Contain("(/images/github-copilot/modes-and-permissions.png)")
+            .And.Contain("**Autopilot**").And.NotContain("modes-picker.png");
+
+        guide.Sections[2].Content.Should()
             .Contain("### Tokens and AI Credits").And.Contain("### Tracking Your AI Credit Usage").And.Contain("Relative cost")
-            .And.NotContain("Premium Requests").And.NotContain("Multiplier").And.NotContain(".png");
-        guide.Sections[1].MoreInfo!.Select(l => l.Url).Should()
+            .And.Contain("(/images/github-copilot/models.png)").And.Contain("(/images/github-copilot/credit-usage.png)")
+            .And.NotContain("Premium Requests").And.NotContain("Multiplier").And.NotContain("premium-requests.png");
+        guide.Sections[2].MoreInfo!.Select(l => l.Url).Should()
             .Contain("https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing")
             .And.NotContain(url => url.Contains("multipliers", StringComparison.Ordinal));
 
-        guide.Sections[2].Content.Should().Be("Be specific.");
+        guide.Sections[3].Content.Should().Be("Be specific.");
         transaction.Rollback();
     }
 
@@ -81,14 +94,15 @@ public class GettingStartedBillingMigrationTests : IClassFixture<DatabaseFixture
     {
         // Arrange
         using var transaction = _fixture.Connection.BeginTransaction();
-        await SeedGuideAsync("Our own introduction.", "Our own advice about models.", transaction);
+        await SeedGuideAsync("Our own introduction.", "Our own modes.", "Our own advice about models.", transaction);
 
         // Act
         await RunMigrationAsync(transaction);
 
         // Assert
         var guide = await ReadGuideAsync(transaction);
-        guide.Sections.Select(s => s.Content).Should().Equal("Our own introduction.", "Our own advice about models.", "Be specific.");
+        guide.Sections.Select(s => s.Content).Should()
+            .Equal("Our own introduction.", "Our own modes.", "Our own advice about models.", "Be specific.");
         transaction.Rollback();
     }
 
@@ -126,7 +140,7 @@ public class GettingStartedBillingMigrationTests : IClassFixture<DatabaseFixture
         transaction.Rollback();
     }
 
-    private Task<int> SeedGuideAsync(string step1, string step4, IDbTransaction transaction)
+    private Task<int> SeedGuideAsync(string step1, string step3, string step4, IDbTransaction transaction)
     {
         var guide = new GettingStartedPageData
         {
@@ -135,6 +149,7 @@ public class GettingStartedBillingMigrationTests : IClassFixture<DatabaseFixture
             Sections =
             [
                 new GettingStartedSection { Title = Step1Title, Content = step1 },
+                new GettingStartedSection { Title = Step3Title, Content = step3 },
                 new GettingStartedSection
                 {
                     Title = Step4Title,

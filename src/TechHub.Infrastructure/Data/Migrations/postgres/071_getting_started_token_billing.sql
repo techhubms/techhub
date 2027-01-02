@@ -1,10 +1,12 @@
 -- ============================================================
 -- 071: Replace premium requests with token-based billing in the getting started guide (issue #671)
 -- Copilot bills tokens in GitHub AI Credits (1 credit = $0.01 USD), see migration 060 for the plans.
+-- Also brings the chat modes of step 3 up to date with VS Code, where Plan moved to a mode picker next to the permissions.
 -- Sources: https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing,
--- https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing and
--- https://docs.github.com/en/copilot/reference/ai-models/supported-models
--- Only text that still describes the old model is replaced, so edits made in the admin are kept.
+-- https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing,
+-- https://docs.github.com/en/copilot/reference/ai-models/supported-models,
+-- https://code.visualstudio.com/docs/agents/run/approvals and https://code.visualstudio.com/docs/agents/run/planning
+-- Only text that still describes the old situation is replaced, so edits made in the admin are kept.
 -- ============================================================
 
 UPDATE custom_page_data
@@ -27,11 +29,59 @@ SET json_data = jsonb_pretty(jsonb_set(
                             $plans$- **Pro** ($10 USD per month) - 1,500 AI credits per month for individual developers
 - **Pro+** ($39 USD per month) - 7,000 AI credits per month and access to more powerful models
 - **Max** ($100 USD per month) - 20,000 AI credits per month$plans$)))
+                    WHEN s.section->>'title' = 'Step 3: Choosing the Chat Mode'
+                         AND s.section->>'content' LIKE '%modes-picker.png%' THEN s.section || jsonb_build_object(
+                        'content', $step3$GitHub Copilot in VS Code lets you choose which **agent** you talk to, which **mode** it works in and what it may do without asking. You set these with the pickers in the chat input.
+
+### Agents
+
+![Agent picker in VS Code](/images/github-copilot/agents.png)
+
+- **Agent** - Reads your code, edits files and runs terminal commands and MCP tools to complete a task. Use it for most hands-on development work.
+- **Ask** - Answers questions and explains code without changing your files. Use it to understand code, an error message or a library, or to explore design options.
+
+Below these you may see **custom agents**. They come with extensions and plugins, or your team defines them for recurring roles such as code review.
+
+### Modes
+
+![Mode and permission picker in VS Code](/images/github-copilot/modes-and-permissions.png)
+
+- **Interactive** - You work with the agent step by step. Start here.
+- **Plan** - The agent researches your project, asks questions and writes a plan for you to review before it changes code. Use it for large or uncertain changes. You can also type `/plan`.
+- **Autopilot** - The agent keeps working without waiting for your next prompt, until it considers the task done.
+
+### Permissions
+
+Permissions decide when the agent asks before it acts:
+
+- **Manual permissions** (default) - You review actions that aren't already approved.
+- **Assisted permissions** - A model assesses each action and asks you about those that need review. It can make mistakes.
+- **Allow all** - Tools run without asking, including ones that delete things. Only use this in a workspace you trust.
+
+Autopilot is a mode, not a permission level: it keeps the agent working, while your permissions still decide what it may do. The **Sandbox** switch limits which files and network destinations commands can reach.
+
+### Which Should I Use?
+
+| Situation | Agent and mode |
+|---|---|
+| "How does this function work?" | Ask |
+| "What does this error mean?" | Ask |
+| "Add input validation to this form" | Agent, Interactive |
+| "Write tests for the user service" | Agent, Interactive |
+| "Refactor the entire auth module" | Agent, Plan first |
+| "Redesign the database layer" | Agent, Plan first |$step3$::text,
+                        'moreInfo', $links3$[
+                            {"text": "Plan work with agents in VS Code", "url": "https://code.visualstudio.com/docs/agents/run/planning"},
+                            {"text": "Approvals and permissions", "url": "https://code.visualstudio.com/docs/agents/run/approvals"},
+                            {"text": "Custom agents in VS Code", "url": "https://code.visualstudio.com/docs/agent-customization/custom-agents"}
+                        ]$links3$::jsonb)
                     WHEN s.section->>'title' = 'Step 4: Choosing the Right Model'
                          AND s.section->>'content' LIKE '%### Premium Requests%' THEN s.section || jsonb_build_object(
                         'content', $step4$GitHub Copilot gives you access to multiple AI models, each with different strengths. The model affects the quality and speed of the output, and how quickly you use up your allowance.
 
 You can switch between models using the model picker in the chat input area.
+
+![Model picker in VS Code](/images/github-copilot/models.png)
 
 ### Start with Automatic Selection
 
@@ -70,6 +120,8 @@ These are some of the models you can choose from. Which ones you see depends on 
 
 In VS Code, click the Copilot icon in the status bar to see how far you are towards the limits of your plan and when your allowance resets. On an individual plan, [your GitHub billing page](https://github.com/settings/billing) also shows the credits used per model under **AI usage**. With Copilot Business or Enterprise, you find your consumption in your Copilot settings on GitHub.
 
+![AI credit usage in VS Code](/images/github-copilot/credit-usage.png)
+
 ### Recommended Models by Task
 
 **For everyday coding tasks** - Use automatic selection, or pick **Claude Sonnet 5.6** or **GPT-6.1 Terra**.
@@ -84,6 +136,7 @@ In VS Code, click the Copilot icon in the status bar to see how far you are towa
 - Switch to a more powerful model when you notice the results struggling with complexity
 - Use lightweight models for lookups and simple tasks to save credits
 - Start a new chat for a new task: a long conversation sends more tokens with every request
+- Avoid switching models in the middle of a chat: it resets the prompt cache and can cost more
 - Use a higher thinking effort only when a task needs it, because it uses more credits$step4$::text,
                         'moreInfo', $links$[
                             {"text": "Choosing a model in VS Code", "url": "https://code.visualstudio.com/docs/agent-customization/language-models"},
@@ -98,7 +151,9 @@ In VS Code, click the Copilot icon in the status bar to see how far you are towa
         ))),
     updated_at = NOW()
 WHERE key = 'getting-started'
-  AND (json_data LIKE '%### Premium Requests%' OR json_data LIKE '%Unlimited completions and chat for individual developers%');
+  AND (json_data LIKE '%### Premium Requests%'
+       OR json_data LIKE '%Unlimited completions and chat for individual developers%'
+       OR json_data LIKE '%modes-picker.png%');
 
 UPDATE product_features f
 SET description = 'The billing unit of GitHub Copilot until June 2026: each plan had a monthly allowance of premium requests for the most capable models. It was replaced by token-based billing with GitHub AI Credits.',
