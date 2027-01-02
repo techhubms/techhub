@@ -115,7 +115,7 @@ After each production deploy, `scripts/Add-AppInsightsAnnotation.ps1` creates an
 
 #### Container Image Retention
 
-- **Images**: after each build, `cd.yml` deletes old versions from `ghcr.io`, but keeps the newest 5 per package and anything created in the last 24 hours. Retention is by age as well as by count because a deploy can start long after its image was built: deploys are serialized and each is followed by roughly 30 minutes of E2E, so several newer builds (each with its own cleanup) run in between. Keeping only the last 2 once deleted the image an older run was about to deploy, and both App Service sites then failed to start with `ImagePullUnauthorizedFailure`
+- **Images**: after each build, `cd.yml` runs [Remove-OldContainerImages.ps1](../scripts/Remove-OldContainerImages.ps1), which deletes old versions from `ghcr.io` but keeps the newest 5 images per package, anything created in the last 24 hours and the untagged manifests those images consist of. Retention is by age as well as by count because a deploy can start long after its image was built: deploys are serialized and each is followed by roughly 30 minutes of E2E, so several newer builds (each with its own cleanup) run in between. Keeping only the last 2 once deleted the image an older run was about to deploy, and both App Service sites then failed to start with `ImagePullUnauthorizedFailure`. A failed cleanup is shown on the step but does not stop the deployment. Preview it locally with `-WhatIf`, after `docker login ghcr.io` and `gh auth refresh -s read:packages,delete:packages`
 
 #### E2E Rate-Limit Bypass
 

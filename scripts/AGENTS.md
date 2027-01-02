@@ -86,6 +86,7 @@ See [docs/repository-structure.md](../docs/repository-structure.md) for the comp
 - **Deploy-Infrastructure.ps1**: Phase 1 Bicep deployment (validate/whatif/deploy). Deploys networking, identity, Key Vault, PostgreSQL, ACS, monitoring. `-LinkEmailDomain` links the verified ACS email domain. **No image tag needed.**
 - **Deploy-Applications.ps1**: Phase 2 Bicep deployment (API + Web App Service sites, declarative). Requires `-ImageTag`. Used when infra/scripts changed.
 - **Build-Images.ps1**: Docker build + push to ghcr.io. Supports `-SkipPush` for local testing. Used by CI build-and-push jobs.
+- **Remove-OldContainerImages.ps1**: Deletes old image versions from ghcr.io. Supports `-WhatIf`. Used by CI after each build.
 - **Deploy-Application.ps1**: `az webapp config set` with health checks, smoke tests, and auto-rollback. Requires `-Tag`. Used for **fast code-only deploys** (skips full Bicep evaluation).
 - **Wait-ForLiveVersion.ps1**: Post-deploy gate. Polls the Web `/version` endpoint for the expected tag, then runs smoke tests. Called by `Deploy-Application.ps1`.
 - **Add-AppInsightsAnnotation.ps1**: Creates an Application Insights release annotation. Called by `cd.yml` after a production deploy.

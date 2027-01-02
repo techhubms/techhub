@@ -172,7 +172,8 @@ Write-Step "Building Docker images (tag: $Tag)"
 Push-Location $workspaceRoot
 try {
     Write-Detail "Building API image..."
-    docker build -f src/TechHub.Api/Dockerfile `
+    # --provenance=false: the attestation would add two untagged versions per image to ghcr.io.
+    docker build --provenance=false -f src/TechHub.Api/Dockerfile `
         -t "$($apiImage):$Tag" `
         .
     if ($LASTEXITCODE -ne 0) {
@@ -182,7 +183,7 @@ try {
     Write-Ok "API image: $($apiImage):$Tag"
 
     Write-Detail "Building Web image..."
-    docker build -f src/TechHub.Web/Dockerfile `
+    docker build --provenance=false -f src/TechHub.Web/Dockerfile `
         -t "$($webImage):$Tag" `
         .
     if ($LASTEXITCODE -ne 0) {
