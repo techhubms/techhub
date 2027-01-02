@@ -79,7 +79,7 @@ Jobs run in parallel for faster feedback (~5-10 minutes total).
 
 ### Documentation Updater
 
-The [Documentation Updater](../.github/workflows/doc-updater.md) reviews the last 7 days of changes weekly or on manual dispatch. It proposes changes only to `docs/**` and the root `README.md`. A person reviews and merges the resulting `[docs]` pull request. The generated maintenance workflow closes unmerged proposals after 7 days.
+The [Documentation Updater](../.github/workflows/doc-updater.md) reviews the last 7 days of changes weekly or on manual dispatch. It proposes changes only to `docs/**`, the root `README.md` and `AGENTS.md` files. In `AGENTS.md` files it is told to correct outdated facts and leave the rules alone; nothing enforces that, so check it during review. A person reviews and merges the resulting `[docs]` pull request. The generated maintenance workflow closes unmerged proposals after 7 days.
 
 Replaying an earlier run's output is disabled in [aw.json](../.github/workflows/aw.json): it would skip the file restrictions, the expiry and the PR checks. The `safe_outputs` choice is still listed, but does nothing. Run the updater again instead.
 

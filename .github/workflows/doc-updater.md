@@ -52,9 +52,13 @@ safe-outputs:
       policy: fallback-to-issue
       exclude:
         - "/README.md"
+        - "AGENTS.md"
     allowed-files:
       - "docs/**"
       - "README.md"
+      # "**/" needs at least one folder, so the root file is listed separately
+      - "AGENTS.md"
+      - "**/AGENTS.md"
     github-token-for-extra-empty-commit: ${{ secrets.GH_AW_CI_TRIGGER_TOKEN }}
 
 ---
@@ -95,8 +99,13 @@ Create a summary of changes that should be documented.
 ### 3. Identify Documentation Location
 
 Read `AGENTS.md`, `docs/AGENTS.md`, and `docs/writing-style-guidelines.md`.
-Only modify files under `docs/` and the root `README.md`. Describe what and why,
-not how, and follow the repository's documentation conventions.
+Only modify files under `docs/`, the root `README.md`, and `AGENTS.md` files. Describe
+what and why, not how, and follow the repository's documentation conventions.
+
+`AGENTS.md` files are instructions for AI agents. Check the ones covering each area that
+changed, and only correct statements the code has made untrue, such as paths, names,
+commands, or described behavior. Never add, remove, or loosen rules, permissions, or
+workflow steps. If a rule looks outdated, describe it in the pull request instead.
 
 ### 4. Identify Documentation Gaps
 
@@ -157,6 +166,10 @@ This PR updates the documentation based on changes merged in the last 7 days.
 
 - Updated `path/to/file.md` to document Feature 1
 - Added new section in `path/to/file.md` for Feature 2
+
+### AGENTS.md Changes
+
+- `path/to/AGENTS.md`: what was untrue and what it says now (or "None")
 
 ### Merged PRs Referenced
 
