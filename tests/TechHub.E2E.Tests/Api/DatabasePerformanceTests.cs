@@ -1,4 +1,3 @@
-using System.Data;
 using System.Diagnostics;
 using FluentAssertions;
 using Microsoft.Extensions.Caching.Memory;
@@ -49,7 +48,7 @@ public class DatabasePerformanceTests : IDisposable
     //
     // Tag cloud queries (GROUP BY + COUNT on 200K+ tag rows) naturally take 80-140ms due to
     // sequential scan + hash aggregation. No index can improve this — it's inherent to the
-    // aggregation pattern. The _maxAcceptableMs threshold accounts for this.
+    // aggregation pattern. The MaxAcceptableMs threshold accounts for this.
     //
     // Localhost multiplier: dev containers and local machines have shared, slower I/O compared
     // to dedicated database servers, and single measurements regularly spike to 3-4x their usual
@@ -57,12 +56,12 @@ public class DatabasePerformanceTests : IDisposable
     // real regressions (a missing index costs seconds, not milliseconds) and leave headroom for
     // database growth (these tests only run locally, never in CI).
     private const int LocalhostMultiplier = 4;
-    private static readonly int _maxAcceptableMs = 125 * LocalhostMultiplier;
-    private static readonly int _maxFtsMs = 250 * LocalhostMultiplier;
-    private static readonly int _maxTagsToCountMs = 300 * LocalhostMultiplier;
+    private const int MaxAcceptableMs = 125 * LocalhostMultiplier;
+    private const int MaxFtsMs = 250 * LocalhostMultiplier;
+    private const int MaxTagsToCountMs = 300 * LocalhostMultiplier;
 
     private readonly ContentRepository? _repository;
-    private readonly IDbConnection? _connection;
+    private readonly NpgsqlConnection? _connection;
     private readonly ILogger<ContentRepository> _logger;
     private readonly bool _databaseAvailable;
 
@@ -201,9 +200,9 @@ public class DatabasePerformanceTests : IDisposable
         return (sw.ElapsedMilliseconds, result);
     }
 
-    private void AssertPerformance(long elapsedMs, string operationName, int? overrideThresholdMs = null)
+    private static void AssertPerformance(long elapsedMs, string operationName, int? overrideThresholdMs = null)
     {
-        var threshold = overrideThresholdMs ?? _maxAcceptableMs;
+        var threshold = overrideThresholdMs ?? MaxAcceptableMs;
         elapsedMs.Should().BeLessThan(threshold,
             $"{operationName} should complete within {threshold}ms on PostgreSQL (actual: {elapsedMs}ms)");
     }
@@ -318,7 +317,7 @@ public class DatabasePerformanceTests : IDisposable
 
         var elapsedMs = await MeasureTagCountsAsync(request);
 
-        AssertPerformance(elapsedMs, "TagsToCount with selected tags", _maxTagsToCountMs);
+        AssertPerformance(elapsedMs, "TagsToCount with selected tags", MaxTagsToCountMs);
     }
 
     [Fact]
@@ -336,7 +335,7 @@ public class DatabasePerformanceTests : IDisposable
 
         var elapsedMs = await MeasureTagCountsAsync(request);
 
-        AssertPerformance(elapsedMs, "TagsToCount on homepage with tag filter", _maxTagsToCountMs);
+        AssertPerformance(elapsedMs, "TagsToCount on homepage with tag filter", MaxTagsToCountMs);
     }
 
     [Fact]
@@ -353,7 +352,7 @@ public class DatabasePerformanceTests : IDisposable
 
         var elapsedMs = await MeasureTagCountsAsync(request);
 
-        AssertPerformance(elapsedMs, "TagsToCount with 3 selected tags", _maxTagsToCountMs);
+        AssertPerformance(elapsedMs, "TagsToCount with 3 selected tags", MaxTagsToCountMs);
     }
 
     [Fact]
@@ -374,7 +373,7 @@ public class DatabasePerformanceTests : IDisposable
 
         var elapsedMs = await MeasureTagCountsAsync(request);
 
-        AssertPerformance(elapsedMs, "TagsToCount with 15 specific tags", _maxTagsToCountMs);
+        AssertPerformance(elapsedMs, "TagsToCount with 15 specific tags", MaxTagsToCountMs);
     }
 
     // ==================== Tag Cloud: With Date Range ====================
@@ -394,7 +393,7 @@ public class DatabasePerformanceTests : IDisposable
 
         var elapsedMs = await MeasureTagCountsAsync(request);
 
-        AssertPerformance(elapsedMs, "Tag cloud with 90-day date range", _maxTagsToCountMs);
+        AssertPerformance(elapsedMs, "Tag cloud with 90-day date range", MaxTagsToCountMs);
     }
 
     [Fact]
@@ -413,7 +412,7 @@ public class DatabasePerformanceTests : IDisposable
 
         var elapsedMs = await MeasureTagCountsAsync(request);
 
-        AssertPerformance(elapsedMs, "TagsToCount with date range and tag filter", _maxTagsToCountMs);
+        AssertPerformance(elapsedMs, "TagsToCount with date range and tag filter", MaxTagsToCountMs);
     }
 
     // ==================== Tag Cloud: With Search Query ====================
@@ -432,7 +431,7 @@ public class DatabasePerformanceTests : IDisposable
 
         var elapsedMs = await MeasureTagCountsAsync(request);
 
-        AssertPerformance(elapsedMs, "Tag cloud with FTS search query", _maxFtsMs);
+        AssertPerformance(elapsedMs, "Tag cloud with FTS search query", MaxFtsMs);
     }
 
     // ==================== Search: Basic Queries ====================
@@ -529,7 +528,7 @@ public class DatabasePerformanceTests : IDisposable
         var (elapsedMs, result) = await MeasureSearchAsync(request);
 
         result.Items.Should().NotBeEmpty();
-        AssertPerformance(elapsedMs, "Search with FTS query", _maxFtsMs);
+        AssertPerformance(elapsedMs, "Search with FTS query", MaxFtsMs);
     }
 
     [Fact]
@@ -546,7 +545,7 @@ public class DatabasePerformanceTests : IDisposable
 
         var (elapsedMs, _) = await MeasureSearchAsync(request);
 
-        AssertPerformance(elapsedMs, "Search with FTS + tag filter", _maxFtsMs);
+        AssertPerformance(elapsedMs, "Search with FTS + tag filter", MaxFtsMs);
     }
 
     [Fact]
@@ -565,7 +564,7 @@ public class DatabasePerformanceTests : IDisposable
 
         var (elapsedMs, _) = await MeasureSearchAsync(request);
 
-        AssertPerformance(elapsedMs, "Search with FTS + tags + date filter", _maxFtsMs);
+        AssertPerformance(elapsedMs, "Search with FTS + tags + date filter", MaxFtsMs);
     }
 
     // ==================== Search: Date Filtering ====================

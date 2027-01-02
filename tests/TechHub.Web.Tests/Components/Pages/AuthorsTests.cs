@@ -225,7 +225,7 @@ public class AuthorsTests : BunitContext
 
         // Act
         var cut = Render<Authors>();
-        cut.WaitForState(() => !cut.Markup.Contains("aria-busy"));
+        cut.WaitForState(() => !cut.Markup.Contains("aria-busy", StringComparison.Ordinal));
 
         // Assert
         var noContent = cut.Find(".no-content");

@@ -302,9 +302,9 @@ public class SectionTimelineTests : PlaywrightTestBase, IClassFixture<TimelineTo
         await Page.GotoRelativeAsync(PageUrl);
 
         var significantErrors = consoleErrors
-            .Where(e => !e.Contains("WebSocket"))
-            .Where(e => !e.Contains("ERR_CONNECTION_REFUSED"))
-            .Where(e => !e.Contains("circuit failed to initialize"))
+            .Where(e => !e.Contains("WebSocket", StringComparison.Ordinal))
+            .Where(e => !e.Contains("ERR_CONNECTION_REFUSED", StringComparison.Ordinal))
+            .Where(e => !e.Contains("circuit failed to initialize", StringComparison.Ordinal))
             .ToList();
 
         significantErrors.Should().BeEmpty("Page should load without JavaScript errors");

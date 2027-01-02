@@ -13,7 +13,7 @@ public class AiRequestBodyBuilderTests
     private static JsonElement Build(AiProfileOptions profile, bool interactive = false, object? responseFormat = null)
     {
         var json = AiRequestBodyBuilder.Build(profile, "system text", "user text", 1234, interactive, responseFormat);
-        return JsonDocument.Parse(json).RootElement.Clone();
+        return JsonElement.Parse(json);
     }
 
     [Fact]

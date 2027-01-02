@@ -30,7 +30,7 @@ For input validation beyond the middleware layer (API route parameters, query pa
 - [Phase 8 - Endpoint Routing](#phase-8---endpoint-routing)
 - [ProbeDetector: Shared Logic](#probedetector-shared-logic)
 - [How the Telemetry Filter and Middleware Relate](#how-the-telemetry-filter-and-middleware-relate)
-- [Why Some Invalid Paths Appear in App Insights](#why-some-invalid-paths-appear-in-app-insights)
+- [Unknown Single-Segment Paths](#unknown-single-segment-paths)
 - [robots.txt](#robotstxt)
 - [Implementation Reference](#implementation-reference)
 
@@ -87,7 +87,7 @@ Every HTTP request passes through these stages in order. A stage that produces a
 | 2c | HTTP method filter | `HttpMethodFilterMiddleware` | **405** for OPTIONS/PUT/DELETE/PATCH/CONNECT/TRACE and POST outside the allowed paths |
 | 2d | MCP origin validation | `McpOriginValidationMiddleware` | **403** for `/mcp` requests with an untrusted `Origin` header |
 | 2e | MCP stream rejection | `McpStreamRequestRejectionMiddleware` | **405** for `GET /mcp` requests that only accept an event stream |
-| 2f | HTTPS redirect | `UseHttpsRedirection` | **301** HTTP → HTTPS |
+| 2f | HTTPS redirect | `UseHttpsRedirection` | **307** HTTP → HTTPS |
 | 3a | Subdomain redirect | `SubdomainRedirectMiddleware` | **301** to canonical hostname |
 | 3b | URL normalization | `UrlNormalizationMiddleware` | **301** (at most one), or **404/503** |
 | 4a | Static file cache | `StaticFilesCacheMiddleware` | Registers `OnStarting` callback for Cache-Control |
@@ -174,7 +174,7 @@ The Web service passes `WebTelemetryFilters.ShouldTrace` as the `additionalTrace
 | `IsApiProbeRequest` | `/api/...` - scanners probing for a REST API on the web host |
 | `IsBotRequest` | Any request with "bot" in the User-Agent |
 
-Because `IsKnownStaticAssetOrExtensionless` returns `true` for any path with no file extension in its last segment, all extension-less paths (including legitimate section URLs like `/ai`) pass this check. Whether they are real pages or scanner garbage, a span is created and they appear in App Insights. See [Why Some Invalid Paths Appear in App Insights](#why-some-invalid-paths-appear-in-app-insights).
+Because `IsKnownStaticAssetOrExtensionless` returns `true` for any path with no file extension in its last segment, all extension-less paths (including legitimate section URLs like `/ai`) pass this check. Whether they are real pages or scanner garbage, a span is created. Responses that end in 404 or 405 are dropped from export again, see [Unknown Single-Segment Paths](#unknown-single-segment-paths).
 
 ## Phase 1 - Infrastructure
 
@@ -281,7 +281,7 @@ In production, Azure App Service terminates TLS at the edge and forwards request
 | Unknown subdomain on known domain | **301 → `https://<primaryHost>/`** (path stripped) |
 | Completely unknown domain | Pass through |
 
-All host comparisons are case-insensitive. Redirect URLs always use lowercase. The path is preserved for `www` redirects and shortcut redirects; it is stripped for unknown subdomains because the path would produce another 404 on the primary host.
+All host comparisons are case-insensitive. Redirect target hosts are lowercase; path and query are kept as requested. The path is preserved for `www` redirects and shortcut redirects; it is stripped for unknown subdomains because the path would produce another 404 on the primary host.
 
 ### URL Normalization
 
@@ -496,7 +496,7 @@ After the auth and rate-limiting phase, requests reach the registered endpoints:
 | `/newsletter/subscribe`, `/newsletter/confirm`, `/newsletter/manage`, `/newsletter/unsubscribe` | Newsletter pages, see [newsletter.md](newsletter.md) |
 | `/all/authors` and `/all/authors/{authorName}` | `Authors.razor` |
 | `/{section}/timeline` (every section except `all`) | `SectionTimeline.razor` |
-| `/getting-started`, `/levels-of-enlightenment`, `/handbook`, `/tool-tips`, `/discord`, `/vscode-updates[/{slug}]` | GitHub Copilot custom pages |
+| `/github-copilot/{page}`, where `{page}` is `features`, `getting-started`, `levels-of-enlightenment`, `handbook`, `tool-tips`, `discord` or `vscode-updates[/{slug}]` | GitHub Copilot custom pages |
 | `/ai/genai-basics`, `/genai-applied`, `/genai-advanced`, `/sdlc` | AI custom pages |
 | `/devops/dx-space` | `DXSpace.razor` |
 | `/not-found` | `NotFound.razor` |
@@ -506,7 +506,7 @@ After the auth and rate-limiting phase, requests reach the registered endpoints:
 
 The custom page routes are listed in [custom-pages.md](custom-pages.md). Because the dedicated routes are more specific than `/{section}/{collection}`, they win over the generic route.
 
-When `SectionCollection.razor` or `ContentItem.razor` render, they also validate section/collection existence via `SectionCache` in `OnInitializedAsync` and redirect to `/not-found` for invalid combinations.
+When `SectionCollection.razor` or `ContentItem.razor` render, they also validate section/collection existence via `SectionCache` in `OnInitializedAsync` and render the not-found content in place with a 404 status for invalid combinations.
 
 **`MapMcp("/mcp")`** - the stateless MCP server. Rate limited by `web-mcp`. `GET /mcp` is not mapped, so browsers reach the `McpInfo` page.
 
@@ -552,23 +552,11 @@ The telemetry filter and `InvalidRouteSegmentMiddleware` share `ProbeDetector` b
 
 The telemetry filter is intentionally more permissive for extension-less paths than the middleware is for segments. The filter cannot know the full route table, so it traces all extension-less paths. The middleware validates the first segment structurally, but a first segment that matches `[a-zA-Z][a-zA-Z-]*` passes even if no such section exists.
 
-## Why Some Invalid Paths Appear in App Insights
+## Unknown Single-Segment Paths
 
-A request to `/bla` (or any other short alphabetic word that is not a real section) goes through the entire pipeline:
+A request to `/bla` (a word that is not a real section) passes the telemetry filter, because at Activity-start time it looks the same as `/ai`, and a span is created. `UrlNormalizationMiddleware` then returns 404 without calling the API, as the URL has no `.html` and so is not a legacy URL. Status code pages render the not-found content for that empty 404. `SuppressIfClientError` drops the span from trace export, so these requests do not appear in App Insights (see [telemetry.md](telemetry.md#not-found-failure-tracking)).
 
-1. Not a health probe, not a probe pattern, no file extension → telemetry filter passes it. A span is created.
-2. `HttpMethodFilterMiddleware`: GET or HEAD → passes.
-3. Subdomain, normalization: `bla` has no `.html` → `hadHtmlExtension = false` → no legacy API call, continues.
-4. `UseStaticFiles`: no file found, passes.
-5. `InvalidRouteSegmentMiddleware`: `bla` matches `^[a-zA-Z][a-zA-Z-]*$` → passes.
-6. Blazor routing: no `@page "/bla"` component exists → fallback to `NotFound.razor` → HTTP 404.
-7. The span is closed with a 404 status and sent to App Insights.
-
-The filter cannot distinguish `/bla` from `/ai` or `/dotnet` at Activity-start time — all three are extension-less alphabetic first segments. The filter's job is to suppress obvious probe traffic; unknown-section paths look structurally identical to valid section URLs.
-
-Compared to before the `hadHtmlExtension` gate was introduced: the pipeline now returns 404 for `/bla` without any external API call. The App Insights span is still created (the telemetry filter runs before middleware and cannot know whether `bla` is a real section), but the request is cheap — a single in-memory check, no network hop.
-
-The practical consequence: any extension-less path whose first segment matches `^[a-zA-Z][a-zA-Z-]*$` and does not hit the probe regex will be traced, pass the middleware, reach Blazor, and appear in App Insights as a 404 if no route matches. To reduce noise in App Insights, filter on `resultCode = 404` and exclude known non-section paths in your queries.
+While the section cache is not ready yet, such a path is passed on to Blazor instead.
 
 ## robots.txt
 

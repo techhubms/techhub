@@ -631,7 +631,7 @@ public class ContentFixReviewsTests : AdminPageTestBase
         cut.Find(".admin-alert-error").TextContent.Should().Contain("Failed to load content item: boom");
     }
 
-    private static IReadOnlyList<AngleSharp.Dom.IElement> FindRowButtons(IRenderedComponent<ContentFixReviews> cut) =>
+    private static List<AngleSharp.Dom.IElement> FindRowButtons(IRenderedComponent<ContentFixReviews> cut) =>
         cut.FindAll(".review-actions-cell button").ToList();
 
     // Blazor renders a bound textarea value either as a value attribute or as text content depending on the renderer.

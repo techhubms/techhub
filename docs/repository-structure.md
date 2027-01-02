@@ -213,7 +213,7 @@ Dev container configuration for VS Code and GitHub Codespaces:
 
 Local database storage (gitignored) when running with PostgreSQL.
 
-Delete the entire postgres directory if you need a fresh database. It will automatically get recreated based on our source collection files.
+Delete the entire postgres directory if you need a fresh database. Migrations create an empty database on the next start; restore production data with `scripts/Restore-Database.ps1` to fill it.
 
 ### `.tmp/`
 
@@ -234,14 +234,15 @@ Temporary working directory for AI assistants and development tasks (gitignored)
   - `workflows/renew-wildcard-certificates.yml` - Monthly renewal of the Let's Encrypt wildcard certificates
   - `dependabot.yml` - Weekly dependency updates
   - `codeql/codeql-config.yml` - CodeQL code scanning configuration
-  - `copilot-instructions.md`, `prompts/`, and `skills/` (`cleanup`, `pushall`) - AI assistant instructions, prompts, and skills
+  - `copilot-instructions.md` and `skills/` (`address-th-review-comments`, `cleanup`, `pushall`) - AI assistant instructions and skills
   - See [ci-cd-pipeline.md](ci-cd-pipeline.md) for complete CI/CD documentation
 - **`.husky/`** - Git hooks (pre-commit formatting and Markdown lint checks)
 - **`.vscode/`** - VS Code workspace configuration
   - `launch.json` - Launch configurations: "Tech Hub (Development)", "Tech Hub (Attach to running)", and "Tech Hub (Production)"
   - `tasks.json` - Build, test, and run tasks
   - `settings.json` - Workspace settings
-  - `mcp.json` (gitignored, copy from `mcp.example.json`) and `playwright-mcp-config.json` - MCP server configuration
+  - `playwright-mcp-config.json` - Playwright MCP configuration
+- **`.mcp.json`** (gitignored, copy from `.mcp.example.json`) - MCP server configuration
 - **`.git/`** - Git repository metadata
 - **`.playwright-mcp/`** - Playwright MCP output (console logs, page snapshots, screenshots). Gitignored
 - **`.dockerignore`** - Files to exclude from Docker builds

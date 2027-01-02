@@ -163,7 +163,7 @@ The admin UI includes a **Statistics** page (`/admin/statistics`) powered by `Da
 - **Tag statistics** — unique tag count and total tag words
 - **Table sizes** — disk usage for each table (`pg_total_relation_size`)
 - **Processing stats** — recent content processing job history
-- **Slow queries** — queries logged above the configured threshold (from `pg_stat_statements`)
+- **Slow queries** — the 10 statements with the highest mean execution time among those run more than once (from `pg_stat_statements`)
 - **Latest items** — most recently synced content items
 
 All timestamps are reported in `Europe/Brussels` timezone.

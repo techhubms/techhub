@@ -456,7 +456,7 @@ public class ContentItemsGridTests : BunitContext
         cut.WaitForAssertion(() =>
         {
             cut.Markup.Should().NotContain("other 0");
-            cut.FindAll(".search-correction strong").Last().TextContent.Should().Be("harnass");
+            cut.FindAll(".search-correction strong")[^1].TextContent.Should().Be("harnass");
             cut.FindAll(".content-grid > *").Should().HaveCount(40);
         });
     }

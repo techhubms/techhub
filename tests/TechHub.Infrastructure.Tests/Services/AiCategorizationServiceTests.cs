@@ -138,7 +138,7 @@ public class AiCategorizationServiceTests
             });
     }
 
-    private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    private static JsonElement Parse(string json) => JsonElement.Parse(json);
 
     private static bool HasServiceTier(string requestJson) => Parse(requestJson).TryGetProperty("service_tier", out _);
 

@@ -156,7 +156,7 @@ public class RoundupGeneratorServiceTests
             .ReturnsAsync(articles);
 
     /// <summary>
-    /// The writer returns <paramref name="writerContent"/>; the metadata step returns <paramref name="metadataJson"/>.
+    /// The writer returns what <paramref name="writer"/> produces; the metadata step returns <paramref name="metadataJson"/>.
     /// </summary>
     private void SetupAi(Func<string, string>? writer = null, string metadataJson = MetadataJson)
     {
@@ -251,7 +251,7 @@ public class RoundupGeneratorServiceTests
 
         await CreateSut().GenerateAsync(_weekStart, _weekEnd, ct: TestContext.Current.CancellationToken);
 
-        var metadataRequest = _aiRequests.Select(r => JsonDocument.Parse(r).RootElement)
+        var metadataRequest = _aiRequests.Select(r => JsonElement.Parse(r))
             .Single(r => r.GetProperty("model").GetString() == MetadataDeployment);
         metadataRequest.GetProperty("response_format").GetProperty("json_schema").GetProperty("strict").GetBoolean().Should().BeTrue();
     }
@@ -588,7 +588,7 @@ public class RoundupGeneratorServiceTests
 
         await CreateSut().GenerateAsync(_weekStart, _weekEnd, progress, ct: TestContext.Current.CancellationToken);
 
-        var perItem = progressMessages.Where(m => m.StartsWith("AI metadata backfill:", StringComparison.Ordinal) && m.Contains('\u2014')).ToList();
+        var perItem = progressMessages.Where(m => m.StartsWith("AI metadata backfill:", StringComparison.Ordinal) && m.Contains('\u2014', StringComparison.Ordinal)).ToList();
         perItem.Should().HaveCount(2);
         perItem[0].Should().Contain("1/2");
         perItem[1].Should().Contain("2/2");

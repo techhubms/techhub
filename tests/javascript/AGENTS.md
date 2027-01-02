@@ -65,6 +65,8 @@ Create needed DOM elements in `beforeEach`, clean with `document.body.innerHTML 
 | `hero-banner.js` | `hero-banner.test.js` | Cookie persistence for collapsed/hash |
 | `mobile-nav.js` | `mobile-nav.test.js` | Scroll lock/unlock, escape handler |
 | `date-range-slider.js` | `date-range-slider.test.js` | Clamping, fill position |
+| `content-links.js` | `content-links.test.js` | New tab on desktop, same tab on touch devices |
+| `text-filter.js` | `text-filter.test.js` | Hiding items that don't match the typed text |
 | `custom-pages.js` | `custom-pages.test.js` | Collapsible cards, filters, expandable badges |
 | `page-scripts.js` | `page-scripts.test.js` | Global exposure, script loading flags |
 | `wwwroot/TechHub.Web.lib.module.js` | `lib-module.test.js` | SignalR timeouts, ready flags, enhancedload reset, scroll restoration, `__isBlazorInteractiveReady` |

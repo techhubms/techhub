@@ -27,6 +27,7 @@ namespace TechHub.Infrastructure.Tests.Evaluation;
 public class ModelEvaluationTests
 {
     private static readonly string[] _sectionNames = ["ai", "azure", "dotnet", "devops", "github-copilot", "ml", "security"];
+    private static readonly JsonSerializerOptions _caseInsensitiveJson = new() { PropertyNameCaseInsensitive = true };
 
     private const string Endpoint = "https://oai-techhub-prod.openai.azure.com/";
 
@@ -98,7 +99,7 @@ public class ModelEvaluationTests
         using var settingsDoc = JsonDocument.Parse(File.ReadAllText(Path.Join(RepoRoot(), "src", "TechHub.Api", "appsettings.json")));
         var contentSettings = JsonSerializer.Deserialize<ContentSettings>(
             settingsDoc.RootElement.GetProperty("AppSettings").GetProperty("Content").GetRawText(),
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+            _caseInsensitiveJson)!;
         return Microsoft.Extensions.Options.Options.Create(new AppSettings { Content = contentSettings, BaseUrl = "https://localhost:5003" });
     }
 
@@ -170,7 +171,7 @@ public class ModelEvaluationTests
         return rows.ToList();
     }
 
-    private static double Jaccard(IReadOnlySet<string> a, IReadOnlySet<string> b)
+    private static double Jaccard(HashSet<string> a, IReadOnlySet<string> b)
     {
         if (a.Count == 0 && b.Count == 0)
         {
@@ -180,7 +181,7 @@ public class ModelEvaluationTests
         return (double)a.Intersect(b).Count() / a.Union(b).Count();
     }
 
-    private static int Words(string text) => Regex.Matches(text, @"\S+").Count;
+    private static int Words(string text) => Regex.Count(text, @"\S+");
 
     // ── Stage 1: classification ──────────────────────────────────────────────
 
@@ -818,7 +819,7 @@ public class ModelEvaluationTests
     {
         private readonly Dictionary<string, (int Calls, long Prompt, long Cached, long Completion, long Reasoning, int Flex)> _usage = [];
 
-        public IAiCompletionClient Inner { get; set; } = null!;
+        public AiCompletionClient Inner { get; set; } = null!;
 
         public async Task<AiCompletionResult> SendCompletionAsync(string jsonBody, CancellationToken ct = default)
         {

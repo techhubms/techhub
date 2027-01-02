@@ -48,7 +48,7 @@ All feeds are generated in **RSS 2.0** format with the following characteristics
 
 Each feed includes:
 
-- **Title**: `Tech Hub - {section title}` (e.g., "Tech Hub - AI", "Tech Hub - Everything" for the everything feed)
+- **Title**: `Tech Hub - {section title}` (e.g., "Tech Hub - Artificial Intelligence", "Tech Hub - Everything" for the everything feed)
 - **Description**: Section or collection description
 - **Link**: URL to the section or collection page on Tech Hub
 - **Language**: `en-us`
@@ -72,7 +72,7 @@ Each item in the feed includes:
 ### Sorting and Limiting
 
 - Feeds are sorted by publication date, **newest first**
-- Feeds are limited to the **50 most recent items** for performance (`AppSettings:Rss:MaxItemsInFeed`)
+- Feeds are limited to the **50 most recent items** for performance. `AppSettings:Rss:MaxItemsInFeed` can lower this, but not raise it
 - The feed itself does not filter by date. Items with a future publication date never appear because the content pipeline caps them to the processing date at ingestion (see [content-processing.md](content-processing.md#content-processor-configuration))
 
 ### Content-Type
@@ -88,7 +88,6 @@ Content-Type: application/rss+xml; charset=utf-8
 ### UI Integration
 
 - Section and home pages render an RSS link in the banner (mobile) and an RSS button in the sub-navigation
-- The sidebar can list RSS links (`SidebarRssLinks`)
 - Pages include a `<link rel="alternate" type="application/rss+xml">` tag in the head for feed autodiscovery
 - RSS links navigate to the frontend feed URLs (e.g., `/{sectionName}/feed.xml`)
 
@@ -146,7 +145,7 @@ Get RSS feed for all content across all sections.
 ### GET /{sectionName}/roundups/feed.xml
 
 Get RSS feed specifically for weekly roundups in a section (e.g. `/ai/roundups/feed.xml`).
-**Discovery Link**: Section roundup pages
+**Discovery Link**: None; no page links to it
 
 ### GET /{sectionName}/feed.xml
 

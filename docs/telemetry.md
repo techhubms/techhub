@@ -61,7 +61,7 @@ The browser SDK excludes Chrome's deprecated `unload` event. This avoids its per
 With both services reporting via `OTEL_SERVICE_NAME`, the Application Map shows:
 
 - **techhub-web** - Blazor frontend, depends on techhub-api
-- **techhub-api** - REST API, depends on PostgreSQL
+- **techhub-api** - REST API. PostgreSQL calls are not traced, so the database does not appear as a dependency
 
 The Web-to-API dependency is automatically captured through HTTP client tracing with distributed trace context propagation.
 
@@ -127,7 +127,7 @@ The production API and Web send App Service platform and container stdout/stderr
 
 The `alert-prod-appservice-crash` log alert checks both sites every five minutes and notifies the operations action group on exit code 137 or 139 in a 15-minute window. It does not exclude deployment-related exits; correlate alerts with deployments and other logs. An exit code alone does not establish the root cause.
 
-The Web container uses the stable .NET 11.0.0 runtime image, pinned to a patch version; Dependabot checks for image updates. Pinning the current stable runtime does not by itself diagnose or fix the crashes. The API continues to use the servicing `11.0` tag.
+The Web container uses the stable .NET 11.0.1 runtime image, pinned to a patch version; Dependabot checks for image updates. Pinning the current stable runtime does not by itself diagnose or fix the crashes. The API continues to use the servicing `11.0` tag.
 
 ## Not-Found Failure Tracking
 
@@ -137,9 +137,7 @@ All pages that render "not found" content inline (content-item pages, custom pag
 Activity.Current?.SetStatus(ActivityStatusCode.Error, "Content not found");
 ```
 
-This makes the span appear on the **Failures** blade in Application Insights, enabling monitoring of how often users hit non-existent URLs. The description is always `"Content not found"` regardless of the URL, so the failure can be grouped and trended by operation name.
-
-> **Note**: Single-segment URLs handled entirely by `UrlNormalizationMiddleware` (returning HTTP 404 directly) are automatically tracked as failures by ASP.NET Core request tracing — no extra code needed. The `Activity.SetStatus` calls above cover the in-page cases where the Blazor component renders inline not-found content (the `NotFoundContent` component also sets `HttpContext.Response.StatusCode = 404` during SSR prerendering, so the HTTP response carries a real 404 for crawlers even in those cases).
+However, `SuppressIfClientError` (in `WebTelemetryFilters.cs`) then drops every request that ends in a 404 or 405 from trace export, because these come almost entirely from bots, scanners and stale links. The `NotFoundContent` component sets `HttpContext.Response.StatusCode = 404` during SSR prerendering (so crawlers get a real 404), which means those requests do **not** appear on the **Failures** blade in Application Insights. The same applies to the 404 that `UrlNormalizationMiddleware` returns directly for unknown single-segment URLs.
 
 Scanner/probe requests and bot crawlers are **excluded entirely** from tracing by the `options.Filter` predicate in `ConfigureOpenTelemetry` (see `Extensions.cs`). Probe paths are filtered via `ProbeDetector.IsProbeRequest()` and bot user agents via `WebTelemetryFilters.IsBotRequest()` — no Activity span is ever started for these requests, so they cannot appear on the Failures blade at all.
 

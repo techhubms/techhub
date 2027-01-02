@@ -17,7 +17,7 @@ namespace TechHub.Infrastructure.Tests.Repositories;
 /// </summary>
 public class TagFilteringTests : IClassFixture<DatabaseFixture<TagFilteringTests>>
 {
-    private readonly IContentRepository _repository;
+    private readonly ContentRepository _repository;
 
     public TagFilteringTests(DatabaseFixture<TagFilteringTests> fixture)
     {

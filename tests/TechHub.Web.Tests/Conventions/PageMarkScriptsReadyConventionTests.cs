@@ -45,7 +45,7 @@ public class PageMarkScriptsReadyConventionTests
             var content = File.ReadAllText(file);
             var relativePath = Path.GetRelativePath(_pagesDirectory, file);
 
-            if (!content.Contains("@inherits PageComponentBase"))
+            if (!content.Contains("@inherits PageComponentBase", StringComparison.Ordinal))
             {
                 violations.Add(relativePath);
             }
