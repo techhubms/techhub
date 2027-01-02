@@ -172,14 +172,14 @@ External libraries are loaded from CDNs for performance. All versions and SRI ha
 - **Highlight.js**: Syntax highlighting for code blocks
 - **Mermaid**: Diagram rendering (flowcharts, sequence diagrams, etc.)
 
-SRI hashes for Highlight.js are defined in `CdnLibraries.cs` and bridged to `window.TechHubCDN`, but `page-scripts.js` does not currently pass them to `loadScript()` (which supports an `integrity` option). Mermaid is loaded from a list of fallback CDN URLs without SRI.
+Highlight.js scripts, language plugins and theme, and each Mermaid fallback URL have their own SRI hash. The browser checks the hash on every load and retry. The Terraform plugin is pinned to a Git commit.
 
 ### Updating CDN Library Versions
 
 1. Update the version in `CdnLibraries.cs` (e.g., `HighlightJs.Version`)
-2. Generate new SRI hash from <https://www.srihash.org/>
-3. Update the integrity hash in `CdnLibraries.cs`
-4. Test locally to verify the library loads correctly
+2. Generate an SRI hash for every updated file and CDN URL, for example with <https://www.srihash.org/>
+3. Update the corresponding integrity hashes in `CdnLibraries.cs`
+4. Test highlighting and diagrams locally, including the Mermaid fallback
 
 ## Content Links
 

@@ -52,17 +52,18 @@ export async function initHighlighting() {
         const link = document.createElement('link');
         link.rel = 'stylesheet';
         link.href = `${CDN.highlightJs.cdnUrl}/${CDN.highlightJs.themeFile}`;
+        link.integrity = CDN.highlightJs.themeIntegrity;
         link.crossOrigin = 'anonymous';
         link.referrerPolicy = 'no-referrer';
         document.head.appendChild(link);
 
         // Load core library
-        await loadScript(`${CDN.highlightJs.cdnUrl}/highlight.min.js`);
+        await loadScript({ url: `${CDN.highlightJs.cdnUrl}/highlight.min.js`, integrity: CDN.highlightJs.coreIntegrity });
 
         // Load all core language files in parallel
         await Promise.all(
-            CDN.highlightJs.languages.map(lang =>
-                loadScript(`${CDN.highlightJs.cdnUrl}/languages/${lang}.min.js`).catch(err => {
+            Object.entries(CDN.highlightJs.languages).map(([lang, integrity]) =>
+                loadScript({ url: `${CDN.highlightJs.cdnUrl}/languages/${lang}.min.js`, integrity }).catch(err => {
                     console.warn(`Failed to load language: ${lang}`, err);
                 })
             )
@@ -70,8 +71,8 @@ export async function initHighlighting() {
 
         // Load third-party language plugins (Terraform for IaC content)
         await Promise.all(
-            Object.values(CDN.highlightJs.thirdPartyLanguages).map(url =>
-                loadScript(url).catch(err => {
+            Object.values(CDN.highlightJs.thirdPartyLanguages).map(source =>
+                loadScript(source).catch(err => {
                     console.warn('Failed to load third-party language plugin:', err);
                 })
             )
@@ -107,7 +108,7 @@ export async function initMermaid() {
         // retries:1 caps worst-case load time at 2 CDNs × (2×10 s + 0.5 s) ≈ 41 s,
         // safely within the 60 s E2ETimeout (default retries:2 would reach 63 s).
         if (!loaded.mermaid) {
-            await loadScript(CDN.mermaid.cdnUrls ?? CDN.mermaid.cdnUrl, { retries: 1 });
+            await loadScript(Object.entries(CDN.mermaid.sources).map(([url, integrity]) => ({ url, integrity })), { retries: 1 });
             loaded.mermaid = true;
 
             const config = {
@@ -311,32 +312,27 @@ export async function initCustomPages() {
 
 /**
  * Load an external script. Resilient against transient CDN failures:
- *   - Accepts either a single URL string or an array of fallback URLs (tried in order).
+ *   - Accepts a source or an array of fallback sources (tried in order).
  *   - Retries each URL with exponential backoff before moving on to the next.
  *
- * @param {string|string[]} sources   - URL, or ordered list of URLs to try.
+ * @param {object|object[]} sources   - URL and integrity hash, or ordered list of sources.
  * @param {object} [opts]
- * @param {string} [opts.integrity]   - Optional SRI hash (only applied when a single URL is given;
- *                                      fallback URLs usually have different hashes).
  * @param {number} [opts.timeoutMs=10000] - Per-attempt load timeout.
  * @param {number} [opts.retries=2]   - Retries per URL (on top of the initial attempt).
  * @param {number} [opts.backoffMs=500] - Initial backoff; doubles each retry.
  */
 function loadScript(sources, opts = {}) {
-    const urls = Array.isArray(sources) ? sources : [sources];
-    const { integrity = null, timeoutMs = 10_000, retries = 2, backoffMs = 500 } = opts;
-    const applyIntegrity = integrity && urls.length === 1;
+    const sourceList = Array.isArray(sources) ? sources : [sources];
+    const { timeoutMs = 10_000, retries = 2, backoffMs = 500 } = opts;
 
-    function attempt(url) {
+    function attempt({ url, integrity }) {
         return new Promise((resolve, reject) => {
             const script = document.createElement('script');
             script.src = url;
             script.defer = true;
             script.crossOrigin = 'anonymous';
             script.referrerPolicy = 'no-referrer';
-            if (applyIntegrity) {
-                script.integrity = integrity;
-            }
+            script.integrity = integrity;
             const timer = setTimeout(() => {
                 script.remove();
                 reject(new Error(`Script load timeout: ${url}`));
@@ -349,10 +345,10 @@ function loadScript(sources, opts = {}) {
 
     return (async () => {
         let lastError;
-        for (const url of urls) {
+        for (const source of sourceList) {
             for (let i = 0; i <= retries; i++) {
                 try {
-                    await attempt(url);
+                    await attempt(source);
                     return;
                 } catch (err) {
                     lastError = err;
@@ -361,7 +357,7 @@ function loadScript(sources, opts = {}) {
                     }
                 }
             }
-            console.warn(`All attempts failed for ${url}, trying next source if available.`);
+            console.warn(`All attempts failed for ${source.url}, trying next source if available.`);
         }
         throw lastError ?? new Error('loadScript: no sources provided');
     })();

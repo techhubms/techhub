@@ -19,12 +19,19 @@ describe('page-scripts.js', () => {
         window.TechHubCDN = {
             highlightJs: {
                 cdnUrl: 'https://cdn.example.com/hljs',
+                coreIntegrity: 'sha384-core',
+                themeIntegrity: 'sha384-theme',
                 themeFile: 'styles/dark.min.css',
-                languages: ['javascript', 'csharp'],
-                thirdPartyLanguages: {},
+                languages: { javascript: 'sha384-javascript', csharp: 'sha384-csharp' },
+                thirdPartyLanguages: {
+                    terraform: { url: 'https://cdn.example.com/terraform.js', integrity: 'sha384-terraform' },
+                },
             },
             mermaid: {
-                cdnUrl: 'https://cdn.example.com/mermaid/mermaid.min.js',
+                sources: {
+                    'https://cdn.example.com/mermaid.js': 'sha384-primary',
+                    'https://fallback.example.com/mermaid.js': 'sha384-fallback',
+                },
             },
         };
 
@@ -33,6 +40,10 @@ describe('page-scripts.js', () => {
 
     afterEach(() => {
         delete window.TechHubCDN;
+        delete window.hljs;
+        delete window.mermaid;
+        document.head.querySelectorAll('link[href^="https://cdn.example.com/"]').forEach(link => link.remove());
+        vi.useRealTimers();
         vi.restoreAllMocks();
     });
 
@@ -115,6 +126,31 @@ describe('page-scripts.js', () => {
     });
 
     describe('initHighlighting', () => {
+        it('loads the theme and every script with its own integrity hash', async () => {
+            document.body.innerHTML = '<pre><code>hello</code></pre>';
+            window.hljs = { highlightAll: vi.fn() };
+            const scripts = [];
+            vi.spyOn(document.body, 'appendChild').mockImplementation(script => {
+                scripts.push(script);
+                queueMicrotask(() => script.onload());
+                return script;
+            });
+            const mod = await import(MODULE_PATH);
+
+            await mod.initHighlighting();
+
+            const theme = document.head.querySelector('link[href="https://cdn.example.com/hljs/styles/dark.min.css"]');
+            expect(theme.integrity).toBe('sha384-theme');
+            expect(theme.crossOrigin).toBe('anonymous');
+            expect(scripts.map(script => [script.src, script.integrity, script.crossOrigin])).toEqual([
+                ['https://cdn.example.com/hljs/highlight.min.js', 'sha384-core', 'anonymous'],
+                ['https://cdn.example.com/hljs/languages/javascript.min.js', 'sha384-javascript', 'anonymous'],
+                ['https://cdn.example.com/hljs/languages/csharp.min.js', 'sha384-csharp', 'anonymous'],
+                ['https://cdn.example.com/terraform.js', 'sha384-terraform', 'anonymous'],
+            ]);
+            expect(window.hljs.highlightAll).toHaveBeenCalledOnce();
+        });
+
         it('should return early if no pre code elements exist', async () => {
             const mod = await import(MODULE_PATH);
 
@@ -128,6 +164,32 @@ describe('page-scripts.js', () => {
     });
 
     describe('initMermaid', () => {
+        it('retains the source integrity through retries and fallback', async () => {
+            vi.useFakeTimers();
+            document.body.innerHTML = '<div class="mermaid">graph TD</div>';
+            window.mermaid = { initialize: vi.fn(), run: vi.fn().mockResolvedValue() };
+            const scripts = [];
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
+            vi.spyOn(document.body, 'appendChild').mockImplementation(script => {
+                scripts.push(script);
+                queueMicrotask(() => script.src.includes('fallback') ? script.onload() : script.onerror(new Event('error')));
+                return script;
+            });
+            const mod = await import(MODULE_PATH);
+
+            const initialization = mod.initMermaid();
+            await vi.runAllTimersAsync();
+            await initialization;
+
+            expect(scripts.map(script => [script.src, script.integrity, script.crossOrigin])).toEqual([
+                ['https://cdn.example.com/mermaid.js', 'sha384-primary', 'anonymous'],
+                ['https://cdn.example.com/mermaid.js', 'sha384-primary', 'anonymous'],
+                ['https://fallback.example.com/mermaid.js', 'sha384-fallback', 'anonymous'],
+            ]);
+            expect(window.mermaid.initialize).toHaveBeenCalledOnce();
+            expect(window.mermaid.run).toHaveBeenCalledOnce();
+        });
+
         it('should return early if no unprocessed mermaid elements exist', async () => {
             const mod = await import(MODULE_PATH);
 
