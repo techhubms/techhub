@@ -4,13 +4,6 @@ param location string
 @description('PostgreSQL server name')
 param serverName string
 
-@description('Administrator login name')
-param administratorLogin string
-
-@secure()
-@description('Administrator login password')
-param administratorLoginPassword string
-
 @description('Database name')
 param databaseName string = 'techhub'
 
@@ -68,13 +61,11 @@ resource postgresServer 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' =
   }
   properties: {
     version: postgresVersion
-    administratorLogin: administratorLogin
-    administratorLoginPassword: administratorLoginPassword
     authConfig: {
-      // Entra ID authentication is how the applications sign in (Database:UseEntraAuth=true);
-      // password authentication remains available for admin access and emergency scenarios.
+      // Applications and operators both sign in with Entra ID. An Azure Owner can temporarily
+      // enable password authentication again, see docs/database.md.
       activeDirectoryAuth: 'Enabled'
-      passwordAuth: 'Enabled'
+      passwordAuth: 'Disabled'
     }
     dataEncryption: {
       type: 'SystemManaged'

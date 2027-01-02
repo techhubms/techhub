@@ -146,7 +146,7 @@ PowerShell automation scripts for development, deployment, and maintenance. All 
 - **`Deploy-Infrastructure.ps1`** - Phase 1 Azure infrastructure deployment (Bicep)
   - Deploys networking, identity, Key Vault, PostgreSQL, AI Foundry, ACS, monitoring, and governance
   - Modes: validate, whatif, deploy. `-LinkEmailDomain` links the verified ACS email domain
-  - Resolves `ADMIN_IP_ADDRESSES` from the GitHub variable and `POSTGRES_ADMIN_PASSWORD` from Key Vault when not set
+  - Resolves `ADMIN_IP_ADDRESSES` from the GitHub variable when not set
 - **`Deploy-Applications.ps1`** - Phase 2 App Service deployment (Bicep, fully standalone)
   - Requires `-ImageTag`; no infrastructure output dependencies
   - Modes: validate, whatif, deploy

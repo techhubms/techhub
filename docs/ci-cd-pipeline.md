@@ -280,7 +280,6 @@ Configure these in GitHub repository settings → Environments → production �
 
 | Secret | Production | Notes |
 |--------|------------|-------|
-| `POSTGRES_ADMIN_PASSWORD` | Required | Production DB admin password. `Deploy-Infrastructure.ps1` reads this from Key Vault automatically if not set; only needed explicitly in CI or on first deploy before Key Vault is populated. |
 | `NEWSLETTER_UNSUBSCRIBE_SECRET` | Required | HMAC key used to sign newsletter unsubscribe and confirm links. Set once on initial deploy; `Sync-KeyVaultSecrets.ps1` preserves the existing Key Vault value on subsequent deploys if the env var is absent. |
 | `WILDCARD_CERT_HUB_MS` | - | Not stored in GitHub. Only supplied as a local environment variable on the very first deploy; after that `Renew-WildcardCertificates.ps1` keeps the Key Vault secret current. See [wildcard-certificates.md](wildcard-certificates.md). |
 | `WILDCARD_CERT_XEBIA_MS` | - | Same as `WILDCARD_CERT_HUB_MS`, for `*.xebia.ms`. |
@@ -311,8 +310,7 @@ Both deployment scripts can be run locally, making it easy to test without trigg
 # Preview what would change
 ./scripts/Deploy-Infrastructure.ps1 -Mode whatif
 
-# Deploy production infrastructure (reads ADMIN_IP_ADDRESSES from GitHub variable,
-# POSTGRES_ADMIN_PASSWORD from Key Vault automatically).
+# Deploy production infrastructure (reads ADMIN_IP_ADDRESSES from the GitHub variable).
 # On first deploy, also set the secrets that don't yet exist in Key Vault:
 #   $env:GHCR_PAT = '...'
 #   $env:NEWSLETTER_UNSUBSCRIBE_SECRET = '...'

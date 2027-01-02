@@ -149,7 +149,6 @@ The pipeline detects whether `infra/` or `scripts/` changed since last successfu
 
 ```powershell
 $env:ADMIN_IP_ADDRESSES = "<your-ip>"
-$env:POSTGRES_ADMIN_PASSWORD = "<password>"
 ./scripts/Deploy-Infrastructure.ps1 -Mode deploy
 ```
 
@@ -177,8 +176,8 @@ old API vault-wide Secrets User grant only after the new scoped assignments exis
 Web identity must be trusted by the app registration before Phase 2: follow the operator
 prerequisite in [admin authentication](../docs/admin-authentication.md#signing-in-without-a-client-secret).
 PostgreSQL's API role is not an administrator (`scripts/Set-DatabaseLeastPrivilege.ps1`, see
-[database.md](../docs/database.md#database-roles)). Password authentication stays enabled for
-restore and emergencies.
+[database.md](../docs/database.md#database-roles)). Password authentication is disabled on the
+server; an Azure Owner can enable it temporarily in an emergency.
 
 ### 🔧 When Adding New Azure Services
 

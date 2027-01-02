@@ -652,7 +652,6 @@ jobs:
         if: steps.changes.outputs.infra-changed == 'true'
         shell: pwsh
         env:
-          POSTGRES_ADMIN_PASSWORD: ${{ secrets.POSTGRES_ADMIN_PASSWORD }}
           ADMIN_IP_ADDRESSES: ${{ vars.ADMIN_IP_ADDRESSES }}
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}

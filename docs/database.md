@@ -45,11 +45,22 @@ The container also uses 32 MB of working memory for aggregation and an SSD-orien
 
 The API uses managed-identity tokens and `VerifyFull` TLS against the PostgreSQL server's canonical hostname. Certificate-chain and hostname validation remain enabled over the private endpoint; a DNS change must not silently redirect database credentials to an untrusted server.
 
-Local production dumps can use `Restore-Database.ps1 -Target disk -ProductionEntraUser <database-role>`, or `TECHHUB_PROD_DB_ENTRA_USER`. The role must already map to the signed-in Azure CLI user or one of their Entra groups and have database dump permissions. This mode requires PostgreSQL client tools 17 or newer, uses the system certificate store, never reads the administrator password from Key Vault, and never falls back to password authentication on failure. Existing explicit connection strings and password-based restores remain supported. The production firewall and temporary caller-IP rules are unchanged.
+Production has password authentication disabled. `Restore-Database.ps1 -Target disk` signs in as `techhub-db-admins` with your Azure CLI token; `-ProductionEntraUser <database-role>` or `TECHHUB_PROD_DB_ENTRA_USER` selects another role. The role must already map to the signed-in Azure CLI user or one of their Entra groups and have database dump permissions. This requires PostgreSQL client tools 17 or newer, uses the system certificate store and never falls back to password authentication on failure. The production firewall and temporary caller-IP rules are unchanged.
 
 Conflicting `TECHHUB_PROD_DB_ENTRA_USER` and `TECHHUB_PROD_DB_CONNECTION_STRING` defaults fail before contacting production, rather than silently selecting password authentication. An explicit `ProductionConnectionString` overrides both environment defaults.
 
 For password-based dumps, the caller's `PGSSLROOTCERT` is preserved when the connection string omits `Root Certificate`. Explicit certificate settings override it only for the dump; the original value is restored even if dumping fails.
+
+### Emergency Password Access
+
+An Azure Owner can enable password authentication again without a database login. Enable it first: a password reset while it is disabled reports no error and changes nothing.
+
+```bash
+az postgres flexible-server update -g rg-techhub-prod -n psql-techhub-prod --password-auth Enabled
+az postgres flexible-server update -g rg-techhub-prod -n psql-techhub-prod --admin-password '<new password>'
+```
+
+The server administrator login is `techhubadmin`. The next infrastructure deployment disables password authentication again.
 
 ## Database Roles
 
@@ -57,7 +68,7 @@ For password-based dumps, the caller's `PGSSLROOTCERT` is preserved when the con
 |------|---------|--------|
 | `id-techhub-prod` | The API, with managed-identity tokens | Not an administrator. Owns the application schema, so startup migrations can create and change objects |
 | `techhub-db-admins` (Entra group) | Operators, with their own Entra tokens | Server administrator: dumps, role management |
-| `techhubadmin` (password) | Restores and emergencies | Server administrator |
+| `techhubadmin` (password) | Emergencies only; cannot sign in while password authentication is disabled | Server administrator |
 
 [Set-DatabaseLeastPrivilege.ps1](../scripts/Set-DatabaseLeastPrivilege.ps1) puts the API role in that state and checks it. Run it as a member of `techhub-db-admins`:
 

@@ -189,6 +189,16 @@ Describe "Restore-Database" {
             @(Get-CliCalls $cli '^az postgres flexible-server firewall-rule delete') | Should -HaveCount 1
         }
 
+        It "Dumps as the operations group when no credentials are configured" {
+            $result = Invoke-ScriptUnderTest $sandboxScript @{ Target = 'disk'; OutputPath = $state.DumpPath }
+
+            $result.Error | Should -BeNullOrEmpty
+            $result.ExitCode | Should -Be 0
+            $state.PgEnvironment.PGUSER | Should -Be 'techhub-db-admins'
+            $state.PgEnvironment.PGPASSWORD | Should -Be 'test-access-token'
+            @(Get-CliCalls $cli '^az keyvault') | Should -BeNullOrEmpty
+        }
+
         It "Supports the configured Entra database role from the environment" {
             $env:TECHHUB_PROD_DB_ENTRA_USER = 'database-operators'
 
