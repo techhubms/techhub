@@ -225,13 +225,15 @@
                 themeFile: '@TechHub.Web.Configuration.CdnLibraries.HighlightJs.ThemeFile',
                 languages: @(new MarkupString(System.Text.Json.JsonSerializer.Serialize(TechHub.Web.Configuration.CdnLibraries.HighlightJs.Languages))),
                 thirdPartyLanguages: {
-                    terraform: '@TechHub.Web.Configuration.CdnLibraries.HighlightJs.ThirdPartyLanguages.TerraformCdnUrl'
+                    terraform: {
+                        url: '@TechHub.Web.Configuration.CdnLibraries.HighlightJs.ThirdPartyLanguages.TerraformCdnUrl',
+                        integrity: '@TechHub.Web.Configuration.CdnLibraries.HighlightJs.ThirdPartyLanguages.TerraformIntegrity'
+                    }
                 }
             },
             mermaid: {
                 version: '@TechHub.Web.Configuration.CdnLibraries.Mermaid.Version',
-                cdnUrl: '@TechHub.Web.Configuration.CdnLibraries.Mermaid.CdnUrl',
-                cdnUrls: @(new MarkupString(System.Text.Json.JsonSerializer.Serialize(TechHub.Web.Configuration.CdnLibraries.Mermaid.CdnUrls)))
+                sources: @(new MarkupString(System.Text.Json.JsonSerializer.Serialize(TechHub.Web.Configuration.CdnLibraries.Mermaid.CdnUrls)))
             }
         };
     </script>

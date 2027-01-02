@@ -84,24 +84,24 @@ public static class CdnLibraries
         /// <remarks>
         /// These languages are included in the standard highlight.js CDN build.
         /// </remarks>
-        public static readonly string[] Languages =
-        [
-            "csharp",
-            "javascript",
-            "typescript",
-            "python",
-            "bash",
-            "yaml",
-            "json",
-            "sql",
-            "powershell",
-            "xml",      // Also covers HTML
-            "css",
-            "markdown",
-            "dockerfile",
-            "http",
-            "plaintext"
-        ];
+        public static readonly IReadOnlyDictionary<string, string> Languages = new Dictionary<string, string>
+        {
+            ["csharp"] = "sha512-E508cDPDWSFwXbo0jUpAxAuDtuKyg3qzALy/oyrTBcP07/Xz79ajxXl4LzoNAZw+hr4NAnjPhAdwN0qtmJ9ukg==",
+            ["javascript"] = "sha512-yfJUrNGEC39mHLjZ37CZG69Ij9Vnan7NHxXVuuBxafgfk4F+n7j/NhNWtyhKGTYEgWfgUqzPYMZJZY1HIsPCbQ==",
+            ["typescript"] = "sha512-boNfTX+JS3EKGz5StKSBao0E9B3W3/4UR6M8dUKy1SLIdiQ4SpXoBtD9IffOkut6N4quRr4uUWf8K4qXPu2YAA==",
+            ["python"] = "sha512-/uCTceIDOniHf+VUKbCnP/x6GQSRrm4GwUtQYMgKa9yIZPGzlR04flSsD+2or7Pn44VY9inIHI4cwNCcZmJDw==",
+            ["bash"] = "sha512-nQ9BQEzuov+Ry6EIH8ve7VKKdOG91Ix3SAQcFmOiBR5qG8sJONrph1InWTJOGjfP5QkSTSy4VnkEsPMoFYRsUQ==",
+            ["yaml"] = "sha512-Y8GzCpg2u9P2M//u+lBP4ogNs3YtllnXlOlintElAyphfK8vOHAju9MlnDakr64cMa9ARpO1IUs51FjwY33g2Q==",
+            ["json"] = "sha512-f2/ljYb/tG4fTHu6672tyNdoyhTIpt4N1bGrBE8ZjwIgrjDCd+rljLpWCZ2Vym9PBWQy2Tl9O22Pp2rMOMvH4g==",
+            ["sql"] = "sha512-RzK8J6sL3xE7eyppcm7hjCq6fpW1kDlnKPO5jX+Z++/ChYXqsq5AoFq0z78g3jf/1DV5wMBZukqIyb+0xPkCVw==",
+            ["powershell"] = "sha512-J5RVPDNPGNQPjzhjtYPsrLHTX/7GPhPU1AvmyCo/hjKWBecwfX6ByD0oG/NAS5VU3hwk8A/DVVxjXm4ZEBJwhg==",
+            ["xml"] = "sha512-G6iETlA7Rg1Z7KZFmG68IxKR81lXlDYESQ3wxy/aeKHaowjIHBGG03C79OveDgTsBN6h/2GNtQFNi8QDOAgmHg==",
+            ["css"] = "sha512-fQhadp2Av4sRhTYd9TEggQW4NrosThwDUXIMLin90uepvmCZG0mRTdPVtHujrXD22qMTtdQlrAEdvWocezI8ow==",
+            ["markdown"] = "sha512-j4HfSOGvYNRQiq8wvftDi9oVmhSqJuh2dALD+Btn53looHt+e1aaNX9gcQsnUAi42694fFhmmU4fx8nzs6VN7Q==",
+            ["dockerfile"] = "sha512-I2W0xPYARYkIy70gPRp7+04UsyKccIdvUSR7WI+7L8n9h7hVT/cg4+3QDBoiQZKMQVdefkdh+J5VieA48ziT4A==",
+            ["http"] = "sha512-7wE5DCSJGCot8eH0ZHIVkwOMYLTpOrFzPZyaNChkiHczsPsaqem7kld4jXYcQB7phIbB0e/t66EIoLFkl02B+Q==",
+            ["plaintext"] = "sha512-8G3A7cgC22yWtFGqrwXjmznP+IcB9wYQRgsOVO4pQDpJ0HWgpD8lMMShOXdU225S4qww0bEUwsz+foINFWbwwQ=="
+        };
 
         /// <summary>
         /// Third-party language plugins for highlight.js
@@ -134,7 +134,12 @@ public static class CdnLibraries
             /// Repository: https://github.com/highlightjs/highlightjs-terraform
             /// Loaded via jsDelivr GitHub CDN (not published to npm)
             /// </remarks>
-            public const string TerraformCdnUrl = "https://cdn.jsdelivr.net/gh/highlightjs/highlightjs-terraform/terraform.js";
+            public const string TerraformCdnUrl = "https://cdn.jsdelivr.net/gh/highlightjs/highlightjs-terraform@73b76daa5a694000317ecc81c2715ff1537ce6a6/terraform.js";
+
+            /// <summary>
+            /// SRI hash for the Terraform language plugin.
+            /// </summary>
+            public const string TerraformIntegrity = "sha512-B86x9gdDzeHk5gxKRz65j1nkbnKinHcITIdr11v8OhQkXY0vKmJL3hn2esEjt7KzT4+dfh4dkZlEyusgR4M9bw==";
 
             // Note: Bicep plugin (highlightjs-bicep) is listed in highlight.js SUPPORTED_LANGUAGES.md
             // but the repository doesn't actually exist. ARM templates are JSON-based.
@@ -168,13 +173,11 @@ public static class CdnLibraries
         /// falling back to the next one if the previous fails. This guards against
         /// transient outages of a single CDN (e.g., jsdelivr 5xx responses).
         /// </summary>
-        public static readonly string[] CdnUrls =
-        [
-            $"https://cdn.jsdelivr.net/npm/mermaid@{Version}/dist/mermaid.min.js",
-            $"https://unpkg.com/mermaid@{Version}/dist/mermaid.min.js",
-        ];
-
-        // Note: jsdelivr generates SRI hashes dynamically via ?integrity query param if needed
+        public static readonly IReadOnlyDictionary<string, string> CdnUrls = new Dictionary<string, string>
+        {
+            [$"https://cdn.jsdelivr.net/npm/mermaid@{Version}/dist/mermaid.min.js"] = "sha512-dtJ3Ekirh8VcgixdsrjPuZ5rO6Hftz0ISFlQqcKbpyk+Qd0jkJX7K3I30m1UwMVMmdhdf1OrQnLOtatWPb6BPA==",
+            [$"https://unpkg.com/mermaid@{Version}/dist/mermaid.min.js"] = "sha512-dtJ3Ekirh8VcgixdsrjPuZ5rO6Hftz0ISFlQqcKbpyk+Qd0jkJX7K3I30m1UwMVMmdhdf1OrQnLOtatWPb6BPA==",
+        };
     }
 }
 #pragma warning restore CA1034
