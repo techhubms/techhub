@@ -299,11 +299,11 @@ public class SectionCardCustomPagesTests : PlaywrightTestBase
             {
                 // Filter out infrastructure errors (WebSocket, SignalR transport, Aspire dashboard, etc.)
                 var text = msg.Text;
-                if (!text.Contains("WebSocket connection") &&
-                    !text.Contains("WebSocket failed to connect") &&
-                    !text.Contains("Failed to start the transport") &&
-                    !text.Contains("ERR_CONNECTION_REFUSED") &&
-                    !text.Contains("wss://"))
+                if (!text.Contains("WebSocket connection", StringComparison.Ordinal) &&
+                    !text.Contains("WebSocket failed to connect", StringComparison.Ordinal) &&
+                    !text.Contains("Failed to start the transport", StringComparison.Ordinal) &&
+                    !text.Contains("ERR_CONNECTION_REFUSED", StringComparison.Ordinal) &&
+                    !text.Contains("wss://", StringComparison.Ordinal))
                 {
                     consoleErrors.Add(text);
                 }

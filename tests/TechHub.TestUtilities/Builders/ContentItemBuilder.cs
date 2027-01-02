@@ -20,7 +20,7 @@ public class ContentItemBuilder
     private string _excerpt = "Test excerpt";
     private string _externalUrl = "https://dummy";
     private string _content = "# Test Content\n\nTest markdown content.";
-    private string? _renderedHtml = null;
+    private string? _renderedHtml;
 
     public ContentItemBuilder WithSlug(string slug)
     {

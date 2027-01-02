@@ -107,7 +107,7 @@ See [src/TechHub.Web/AGENTS.md](../src/TechHub.Web/AGENTS.md) for the base class
 |------|--------------|
 | `beforeWebStarted` | Raises the SignalR server timeout (120s) and keep-alive interval (15s) so background tabs do not show a spurious "connection lost" overlay |
 | `afterWebStarted` | Sets `__blazorWebReady`, switches `history.scrollRestoration` to `manual` (scroll restoration is handled by `scroll-manager.js`), resets `__scriptsReady` on every `enhancedload`, and sets up focus scroll compensation for sticky headers |
-| `afterServerStarted` | Sets `__blazorServerReady` and resets `__scriptsReady` so waiting code blocks until the first page render cycle completes |
+| `afterServerStarted` | Sets `__blazorServerReady` and, unless the page already signalled ready, resets `__scriptsReady` so waiting code blocks until the first page render cycle completes |
 | `afterWebAssemblyStarted` | Sets `__blazorWasmReady` (unused today, kept for completeness) |
 
 It also defines `window.__isBlazorInteractiveReady()`, which returns true when either the Server or WebAssembly runtime is ready.

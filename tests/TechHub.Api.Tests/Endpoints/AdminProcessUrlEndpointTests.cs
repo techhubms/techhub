@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using FluentAssertions;
 
 namespace TechHub.Api.Tests.Endpoints;

@@ -64,9 +64,9 @@ public class MermaidTests : PlaywrightTestBase
         //   infrastructure noise, not an app defect — see the identical filter in SidebarTocTests.
         var errors = consoleMessages
             .Where(m => m.Type == "error")
-            .Where(e => !e.Text.Contains("ERR_CONNECTION_REFUSED"))
-            .Where(e => !e.Text.Contains("ERR_ADDRESS_INVALID"))
-            .Where(e => !(e.Text.Contains("WebSocket failed to connect") || e.Text.Contains("sticky sessions") || (e.Text.Contains("_blazor") && e.Text.Contains("404"))))
+            .Where(e => !e.Text.Contains("ERR_CONNECTION_REFUSED", StringComparison.Ordinal))
+            .Where(e => !e.Text.Contains("ERR_ADDRESS_INVALID", StringComparison.Ordinal))
+            .Where(e => !(e.Text.Contains("WebSocket failed to connect", StringComparison.Ordinal) || e.Text.Contains("sticky sessions", StringComparison.Ordinal) || (e.Text.Contains("_blazor", StringComparison.Ordinal) && e.Text.Contains("404", StringComparison.Ordinal))))
             .ToList();
 
         errors.Should().BeEmpty($"Expected no console errors, but found: {string.Join(", ", errors.Select(e => e.Text))}");

@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using FluentAssertions;
 using TechHub.Core.Models;
 
@@ -95,7 +94,7 @@ public class LegacyRedirectEndpointTests : IClassFixture<TechHubIntegrationTestA
         result.Url.Should().Contain(testItem.PrimarySectionName,
             "URL should reflect the preferred section from the hint");
         result.Url.Should().MatchRegex(@"^/[a-z\-]+/[a-z\-]+/",
-            "URL should follow /{section}/{collection}/{slug} format");
+            "URL should follow /<section>/<collection>/<slug> format");
     }
 
     [Fact]
@@ -126,7 +125,7 @@ public class LegacyRedirectEndpointTests : IClassFixture<TechHubIntegrationTestA
             TestContext.Current.CancellationToken);
         result.Should().NotBeNull();
         result!.Url.Should().MatchRegex(@"^/[a-z]+(?:-[a-z]+)*/roundups/",
-            "section roundups should resolve to /{section}/roundups/{slug}");
+            "section roundups should resolve to /<section>/roundups/<slug>");
         result.Url.Should().EndWith(testItem.Slug, "canonical URL should end with the slug");
     }
 
@@ -147,6 +146,6 @@ public class LegacyRedirectEndpointTests : IClassFixture<TechHubIntegrationTestA
             TestContext.Current.CancellationToken);
         result.Should().NotBeNull();
         result!.Url.Should().MatchRegex(@"^/[a-z]+(?:-[a-z]+)*/roundups/",
-            "roundups should resolve to /{section}/roundups/{slug}");
+            "roundups should resolve to /<section>/roundups/<slug>");
     }
 }

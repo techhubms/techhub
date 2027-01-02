@@ -323,12 +323,12 @@ public class SidebarTocTests : PlaywrightTestBase
         //   The deployment script verifies sticky sessions and waits for the new version before
         //   E2E tests run, but this filter acts as defense-in-depth for residual race conditions.
         var significantErrors = consoleErrors
-            .Where(e => !e.Contains("integrity") || !e.Contains("highlight.js"))
-            .Where(e => !e.Contains("ERR_CONNECTION_REFUSED"))
-            .Where(e => !e.Contains("ERR_ADDRESS_INVALID"))
-            .Where(e => !e.Contains("ERR_NAME_NOT_RESOLVED"))
-            .Where(e => !e.Contains("Permissions policy violation"))
-            .Where(e => !(e.Contains("WebSocket failed to connect") || e.Contains("sticky sessions") || (e.Contains("_blazor") && e.Contains("404"))))
+            .Where(e => !e.Contains("integrity", StringComparison.Ordinal) || !e.Contains("highlight.js", StringComparison.Ordinal))
+            .Where(e => !e.Contains("ERR_CONNECTION_REFUSED", StringComparison.Ordinal))
+            .Where(e => !e.Contains("ERR_ADDRESS_INVALID", StringComparison.Ordinal))
+            .Where(e => !e.Contains("ERR_NAME_NOT_RESOLVED", StringComparison.Ordinal))
+            .Where(e => !e.Contains("Permissions policy violation", StringComparison.Ordinal))
+            .Where(e => !(e.Contains("WebSocket failed to connect", StringComparison.Ordinal) || e.Contains("sticky sessions", StringComparison.Ordinal) || (e.Contains("_blazor", StringComparison.Ordinal) && e.Contains("404", StringComparison.Ordinal))))
             .ToList();
 
         significantErrors.Should().BeEmpty($"Expected no console errors on {url}, but found: {string.Join(", ", significantErrors)}");

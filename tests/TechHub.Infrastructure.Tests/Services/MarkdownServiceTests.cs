@@ -88,7 +88,7 @@ public class MarkdownServiceTests
 
         // Assert: GFM features properly rendered
         // Note: Bootstrap extension adds class="table" to tables
-        (html.Contains("<table>") || html.Contains("<table class=\"table\">")).Should().BeTrue(
+        (html.Contains("<table>", StringComparison.Ordinal) || html.Contains("<table class=\"table\">", StringComparison.Ordinal)).Should().BeTrue(
             "Expected table element with or without Bootstrap class");
         html.Should().Contain("<th>Header 1</th>");
         html.Should().Contain("<td>Cell 1</td>");
@@ -294,7 +294,7 @@ public class MarkdownServiceTests
         // Assert: Both converted to iframes
         result.Should().Contain("embed/video1");
         result.Should().Contain("embed/video2");
-        System.Text.RegularExpressions.Regex.Matches(result, "<iframe").Count.Should().Be(2);
+        System.Text.RegularExpressions.Regex.Count(result, "<iframe").Should().Be(2);
     }
 
     /// <summary>

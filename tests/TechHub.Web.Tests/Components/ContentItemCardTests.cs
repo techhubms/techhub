@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bunit;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components;
@@ -69,7 +70,7 @@ public class ContentItemCardTests : BunitContext
         // Arrange
         var item = A.ContentItem
             .WithTitle("Example Post")
-            .WithDate(DateTime.Parse("2024-01-15"))
+            .WithDate(DateTime.Parse("2024-01-15", CultureInfo.InvariantCulture))
             .WithCollectionName("blogs")
             .WithPrimarySectionName("ai")
             .WithExcerpt("<p>This is the excerpt of the post.</p>")
@@ -92,7 +93,7 @@ public class ContentItemCardTests : BunitContext
         var item = A.ContentItem
             .WithTitle("Example Post")
             .WithAuthor("John Doe")
-            .WithDate(DateTime.Parse("2024-01-15"))
+            .WithDate(DateTime.Parse("2024-01-15", CultureInfo.InvariantCulture))
             .WithCollectionName("blogs")
             .WithPrimarySectionName("ai")
             .WithExternalUrl("https://example.com/post")
@@ -113,7 +114,7 @@ public class ContentItemCardTests : BunitContext
         // Arrange
         var item = A.ContentItem
             .WithTitle("Example Post")
-            .WithDate(DateTime.Parse("2024-01-15"))
+            .WithDate(DateTime.Parse("2024-01-15", CultureInfo.InvariantCulture))
             .WithCollectionName("blogs")
             .WithPrimarySectionName("ai")
             .WithTags("ai", "copilot", "productivity", "dotnet")
@@ -137,7 +138,7 @@ public class ContentItemCardTests : BunitContext
         // Arrange
         var item = A.ContentItem
             .WithTitle("Example Post")
-            .WithDate(DateTime.Parse("2024-01-15"))
+            .WithDate(DateTime.Parse("2024-01-15", CultureInfo.InvariantCulture))
             .WithCollectionName("blogs")
             .WithPrimarySectionName("ai")
             .WithTags("ai", "copilot", "productivity", "dotnet", "azure", "github", "vscode")
@@ -404,7 +405,7 @@ public class ContentItemCardTests : BunitContext
         // Arrange
         var item = A.ContentItem
             .WithTitle("Example Post")
-            .WithDate(DateTime.Parse("2024-01-15"))
+            .WithDate(DateTime.Parse("2024-01-15", CultureInfo.InvariantCulture))
             .WithCollectionName("blogs")
             .WithPrimarySectionName("ai")
             .WithTags("ai", "copilot")
@@ -453,7 +454,7 @@ public class ContentItemCardTests : BunitContext
         // Arrange
         var item = A.ContentItem
             .WithTitle("Example Post")
-            .WithDate(DateTime.Parse("2024-01-15"))
+            .WithDate(DateTime.Parse("2024-01-15", CultureInfo.InvariantCulture))
             .WithCollectionName("blogs")
             .WithPrimarySectionName("ai")
             .WithTags("ai", "copilot", "dotnet")
@@ -482,7 +483,7 @@ public class ContentItemCardTests : BunitContext
         // Arrange
         var item = A.ContentItem
             .WithTitle("Example Post")
-            .WithDate(DateTime.Parse("2024-01-15"))
+            .WithDate(DateTime.Parse("2024-01-15", CultureInfo.InvariantCulture))
             .WithCollectionName("blogs")
             .WithPrimarySectionName("ai")
             .WithTags("ai", "copilot")
@@ -505,7 +506,7 @@ public class ContentItemCardTests : BunitContext
         // Arrange
         var item = A.ContentItem
             .WithTitle("Example Post")
-            .WithDate(DateTime.Parse("2024-01-15"))
+            .WithDate(DateTime.Parse("2024-01-15", CultureInfo.InvariantCulture))
             .WithCollectionName("blogs")
             .WithPrimarySectionName("ai")
             .WithTags("AI", "GitHub Copilot")
@@ -529,7 +530,7 @@ public class ContentItemCardTests : BunitContext
         // Arrange
         var item = A.ContentItem
             .WithTitle("Example Post")
-            .WithDate(DateTime.Parse("2024-01-15"))
+            .WithDate(DateTime.Parse("2024-01-15", CultureInfo.InvariantCulture))
             .WithCollectionName("blogs")
             .WithPrimarySectionName("ai")
             .WithTags("ai", "copilot")
@@ -547,7 +548,7 @@ public class ContentItemCardTests : BunitContext
         activeTag.GetAttribute("aria-label").Should().Be("Remove filter: ai");
 
         // Inactive tag should keep "Filter by" aria-label
-        var inactiveTag = cut.FindAll(".badge-tag:not(.badge-tag-active)").First();
+        var inactiveTag = cut.FindAll(".badge-tag:not(.badge-tag-active)")[0];
         inactiveTag.GetAttribute("aria-label").Should().Be("Filter by copilot");
     }
 
@@ -555,7 +556,7 @@ public class ContentItemCardTests : BunitContext
     {
         return A.ContentItem
             .WithTitle(title)
-            .WithDate(DateTime.Parse(date))
+            .WithDate(DateTime.Parse(date, CultureInfo.InvariantCulture))
             .WithCollectionName("blogs")
             .WithPrimarySectionName("ai")
             .WithExternalUrl("https://example.com/post")
@@ -615,7 +616,7 @@ public class ContentItemCardTests : BunitContext
 
         var item = A.ContentItem
             .WithTitle("Weekly Roundup")
-            .WithDate(DateTime.Parse("2024-01-15"))
+            .WithDate(DateTime.Parse("2024-01-15", CultureInfo.InvariantCulture))
             .WithCollectionName("roundups")
             .WithPrimarySectionName("ai")
             .WithTags("Copilot Usage Metrics API", "GitHub Copilot")
@@ -652,7 +653,7 @@ public class ContentItemCardTests : BunitContext
 
         var item = A.ContentItem
             .WithTitle("News Item")
-            .WithDate(DateTime.Parse("2024-01-15"))
+            .WithDate(DateTime.Parse("2024-01-15", CultureInfo.InvariantCulture))
             .WithCollectionName("news")
             .WithPrimarySectionName("ai")
             .WithTags("azure", "cloud")

@@ -13,7 +13,7 @@ public class CollectionBuilder
     private string _url = "/github-copilot/news";
     private string _description = "News articles";
     private string _displayName = "News";
-    private bool _isCustom = false;
+    private bool _isCustom;
 
     public CollectionBuilder WithName(string name)
     {

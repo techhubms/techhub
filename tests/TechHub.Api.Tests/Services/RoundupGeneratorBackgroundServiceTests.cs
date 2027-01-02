@@ -13,7 +13,7 @@ namespace TechHub.Api.Tests.Services;
 /// </summary>
 public class RoundupGeneratorBackgroundServiceTests
 {
-    private RoundupGeneratorBackgroundService CreateSut(int runHourUtc = 8) =>
+    private static RoundupGeneratorBackgroundService CreateSut(int runHourUtc = 8) =>
         new(
             Mock.Of<IServiceProvider>(),
             Options.Create(new RoundupGeneratorOptions { RunHourUtc = runHourUtc }),

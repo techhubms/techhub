@@ -72,7 +72,7 @@ public class SitemapEndpointsTests : IClassFixture<TechHubIntegrationTestApiFact
         var locs = XDocument.Parse(xml).Descendants(_sitemapNs + "loc").Select(e => e.Value).ToList();
 
         // Assert
-        locs.Should().Contain(l => l.EndsWith("/"), "homepage should be in the sitemap");
+        locs.Should().Contain(l => l.EndsWith('/'), "homepage should be in the sitemap");
     }
 
     [Fact]

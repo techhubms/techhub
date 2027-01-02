@@ -9,7 +9,7 @@ namespace TechHub.Core.Tests.Models;
 /// </summary>
 public class ContentItemTests
 {
-    private static ContentItem CreateValidContentItem()
+    private static ContentItemDetail CreateValidContentItem()
     {
         return A.ContentItem
             .WithSlug("test-article")

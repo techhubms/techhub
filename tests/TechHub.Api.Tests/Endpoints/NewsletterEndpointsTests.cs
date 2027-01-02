@@ -1,6 +1,6 @@
 using System.Data;
+using System.Globalization;
 using System.Net;
-using System.Net.Http.Json;
 using Dapper;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -108,7 +108,7 @@ public class NewsletterEndpointsTests : IClassFixture<TechHubIntegrationTestApiF
 
         var expectedMonday = GetExpectedRoundupMonday(DateTimeOffset.UtcNow, ResolveRoundupTimeZone());
         await SetLatestRoundupsEpochAsync(arrangeConnection, latestRoundups, ToRoundupEpoch(expectedMonday));
-        var roundupTargetKey = expectedMonday.ToString("yyyy-MM-dd");
+        var roundupTargetKey = expectedMonday.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         try
         {
@@ -162,14 +162,14 @@ public class NewsletterEndpointsTests : IClassFixture<TechHubIntegrationTestApiF
             ON CONFLICT (collection_name, slug) DO UPDATE SET created_at = EXCLUDED.created_at
             """, new { CreatedAt = dayStartUtc.AddHours(12) });
 
-        var countBefore = await CountSendLogAsync("daily-overview", day.ToString("yyyy-MM-dd"));
+        var countBefore = await CountSendLogAsync("daily-overview", day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
 
         var response = await _client.PostAsync("/api/admin/newsletter/trigger?kind=daily", null, TestContext.Current.CancellationToken);
         response.StatusCode.Should().Be(HttpStatusCode.Accepted);
 
         // The background service exposes no completion hook, so poll the send log (bounded).
         var sent = await Eventually.WaitAsync(
-            async () => await CountSendLogAsync("daily-overview", day.ToString("yyyy-MM-dd")) > countBefore,
+            async () => await CountSendLogAsync("daily-overview", day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) > countBefore,
             _sendTimeout,
             TestContext.Current.CancellationToken);
 
@@ -186,7 +186,7 @@ public class NewsletterEndpointsTests : IClassFixture<TechHubIntegrationTestApiF
 
         var expectedMonday = GetExpectedRoundupMonday(DateTimeOffset.UtcNow, ResolveRoundupTimeZone());
         var nonMondayEpoch = ToRoundupEpoch(expectedMonday.AddYears(10).AddDays(1));
-        var roundupTargetKey = expectedMonday.ToString("yyyy-MM-dd");
+        var roundupTargetKey = expectedMonday.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         await SetLatestRoundupsEpochAsync(arrangeConnection, latestRoundups, nonMondayEpoch);
 
@@ -409,7 +409,7 @@ public class NewsletterEndpointsTests : IClassFixture<TechHubIntegrationTestApiF
             """)).ToList();
     }
 
-    private static Task SetLatestRoundupsEpochAsync(IDbConnection connection, IEnumerable<LatestRoundupRow> latestRoundups, long dateEpoch)
+    private static Task<int> SetLatestRoundupsEpochAsync(IDbConnection connection, IEnumerable<LatestRoundupRow> latestRoundups, long dateEpoch)
     {
         return connection.ExecuteAsync(
             "UPDATE content_items SET date_epoch = @DateEpoch WHERE collection_name = 'roundups' AND slug = ANY(@Slugs)",
@@ -420,7 +420,7 @@ public class NewsletterEndpointsTests : IClassFixture<TechHubIntegrationTestApiF
             });
     }
 
-    private static Task RestoreLatestRoundupsEpochAsync(IDbConnection connection, IEnumerable<LatestRoundupRow> latestRoundups)
+    private static Task<int> RestoreLatestRoundupsEpochAsync(IDbConnection connection, List<LatestRoundupRow> latestRoundups)
     {
         return connection.ExecuteAsync(
             """

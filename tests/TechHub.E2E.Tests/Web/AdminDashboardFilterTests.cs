@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Text.RegularExpressions;
@@ -81,7 +80,6 @@ public class AdminDashboardFilterTests : PlaywrightTestBase
                     .AddScheme<AuthenticationSchemeOptions, TestAdminHandler>("TestAdmin", _ => { });
             });
         }
-
     }
 
     private sealed class AdminApiHandler : HttpMessageHandler
@@ -115,6 +113,7 @@ public class AdminDashboardFilterTests : PlaywrightTestBase
             {
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(Array.Empty<object>()) });
             }
+
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
         }
 

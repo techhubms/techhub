@@ -390,7 +390,7 @@ public class TimelineBackfillServiceTests : IClassFixture<DatabaseFixture<Timeli
 
         await CreateSut().RunAsync(new TimelineBackfillRequest { Collection = _collection }, LogAsync, TestContext.Current.CancellationToken);
 
-        var metadata = System.Text.Json.JsonDocument.Parse((await ReadMetadataAsync("a1"))!).RootElement;
+        var metadata = System.Text.Json.JsonElement.Parse((await ReadMetadataAsync("a1"))!);
         metadata.GetProperty("products").EnumerateArray().Select(e => e.GetString()).Should().Equal("Microsoft Azure Functions", "Brand New Thing");
         metadata.GetProperty("key_facts")[0].GetString().Should().Be("A fact");
         metadata.GetProperty("significance").GetString().Should().Be("high");
@@ -471,7 +471,7 @@ public class TimelineBackfillServiceTests : IClassFixture<DatabaseFixture<Timeli
         var result = await CreateSut().RunAsync(new TimelineBackfillRequest { Collection = _collection }, LogAsync, TestContext.Current.CancellationToken);
 
         result.Scanned.Should().Be(1);
-        var metadata = System.Text.Json.JsonDocument.Parse((await ReadMetadataAsync("a1"))!).RootElement;
+        var metadata = System.Text.Json.JsonElement.Parse((await ReadMetadataAsync("a1"))!);
         metadata.EnumerateObject().Select(p => p.Name).Should().Equal(["products"], "without a schema version the roundup metadata backfill still classifies the article");
         metadata.GetProperty("products").EnumerateArray().Select(e => e.GetString()).Should().Equal("GitHub Actions");
         (await ReadLinksAsync("a1")).Should().ContainSingle().Which.Product.Should().Be("GitHub Actions");

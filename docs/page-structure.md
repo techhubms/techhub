@@ -421,7 +421,7 @@ The SubNav remains sticky on mobile but switches from a horizontal button bar to
 - Clicking opens an absolute-positioned menu with all collection and custom page links
 - Each dropdown item has `min-height: 44px` touch target
 
-**Homepage and About page**: On desktop the SubNav is completely hidden. On mobile/tablet (≤ 1292px) a dropdown appears showing "Home" or "About Us" as the active label. The dropdown menu includes Home, all sections, and About Us — matching the hamburger menu structure.
+**Homepage and About page**: The SubNav shows action buttons on desktop and mobile, without a dropdown. The homepage has buttons such as Home, Newsletter, MCP and the content statistics; the About page shows the Discord button and no statistics.
 
 ### Sidebar Toolbar (`MobileSidebarToolbar` + `MobileSidebarPanel`)
 
@@ -446,6 +446,7 @@ On mobile, sidebar content is organized into individually toggleable panels acce
 | ContentItem | "Tags" / `tags`, "Table of Contents" / `toc` |
 | GitHubCopilotFeatures | "Subscriptions" / `filter` (no table of contents) |
 | GitHubCopilotVSCodeUpdates | "Recent Updates" / `updates`, "Table of Contents" / `toc` |
+| SectionTimeline | "Show" / `filter` |
 | Authors (`/all/authors`) | "Authors" / `filter` (with `HasActiveFilter` while the name filter is set) |
 | Custom Pages (Levels, Handbook, Getting Started, GenAI, DXSpace, AISDLC) | "Table of Contents" / `toc` |
 

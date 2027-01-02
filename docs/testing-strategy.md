@@ -86,7 +86,7 @@ Testcontainers spins up a throwaway `postgres:17.5-alpine3.22` container per tes
 
 - Local database (we control test data seeding via fixtures)
 - Internal services (real MarkdownService, real TagMatchingService)
-- Real API pipeline (controllers, middleware, routing)
+- Real API pipeline (endpoints, middleware, routing)
 - Real data access (repository loading actual database records)
 
 **What's Stubbed/Mocked** (external to our control):

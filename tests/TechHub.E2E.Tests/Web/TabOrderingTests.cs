@@ -308,7 +308,7 @@ public class TabOrderingTests : PlaywrightTestBase
         var className = parts.Length > 1 ? parts[1] : "";
 
         // First focusable element should be the skip link
-        (tagName == "a" && className.Contains("skip-link")).Should().BeTrue(
+        (tagName == "a" && className.Contains("skip-link", StringComparison.Ordinal)).Should().BeTrue(
             $"after navigation, first tab should focus skip link, but got {tagName}.{className}");
     }
 
@@ -457,7 +457,7 @@ public class TabOrderingTests : PlaywrightTestBase
         var className = parts.Length > 1 ? parts[1] : "";
 
         // First focusable element should be the skip link
-        (tagName == "a" && className.Contains("skip-link")).Should().BeTrue(
+        (tagName == "a" && className.Contains("skip-link", StringComparison.Ordinal)).Should().BeTrue(
             $"on new page, first tab should focus skip link, NOT footer. Got {tagName}.{className}");
 
         // Verify we're NOT on a footer element

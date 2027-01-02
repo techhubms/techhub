@@ -69,7 +69,7 @@ public class FeatureGatedNavigationTests : BunitContext
         var cut = Render<SubNav>(p => p.Add(x => x.Section, _section));
 
         // Assert
-        cut.FindAll("a[href='/ai/timeline']").Any().Should().Be(shown);
+        (cut.FindAll("a[href='/ai/timeline']").Count != 0).Should().Be(shown);
         cut.FindAll("a[href='/ai/handbook']").Should().NotBeEmpty("a collection without a feature is always shown");
     }
 
@@ -86,7 +86,7 @@ public class FeatureGatedNavigationTests : BunitContext
         cut.FindAll(".mobile-menu-section-header")[1].Click();
 
         // Assert
-        cut.FindAll(".mobile-menu-sub-items a[href='/ai/timeline']").Any().Should().Be(shown);
+        (cut.FindAll(".mobile-menu-sub-items a[href='/ai/timeline']").Count != 0).Should().Be(shown);
         cut.FindAll(".mobile-menu-sub-items a[href='/ai/handbook']").Should().NotBeEmpty();
     }
 
@@ -101,7 +101,7 @@ public class FeatureGatedNavigationTests : BunitContext
         var cut = Render<SectionCard>(p => p.Add(x => x.Section, _section));
 
         // Assert
-        cut.FindAll("a[href='/ai/timeline']").Any().Should().Be(shown);
+        (cut.FindAll("a[href='/ai/timeline']").Count != 0).Should().Be(shown);
         cut.FindAll("a[href='/ai/handbook']").Should().NotBeEmpty();
     }
 

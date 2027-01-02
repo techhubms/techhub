@@ -695,7 +695,7 @@ public static class BlazorHelpers
         // virtual-DOM diffing) to restore the value before re-dispatching, so that
         // Blazor's @oninput handler receives the correct value even after a reset.
         // The JS value escaping is safe because `value` is a test-supplied literal.
-        var escapedValue = value.Replace("\\", "\\\\").Replace("'", "\\'");
+        var escapedValue = value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("'", "\\'", StringComparison.Ordinal);
         var inputSelector = await locator.EvaluateAsync<string>(
             "el => el.tagName.toLowerCase() + (el.type ? '[type=' + el.type + ']' : '')");
         var targetInputIndex = await locator.EvaluateAsync<int>(

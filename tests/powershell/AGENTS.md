@@ -6,7 +6,7 @@ Pester tests for PowerShell scripts. Scripts are run end to end in a child scope
 
 ## What Is Covered
 
-Every script in `scripts/` has a test file named after it (`TechHubRunner.psm1` is exercised through the `Run` workflow itself).
+Every script in `scripts/` has a test file named after it. `NetworkSecurity.Tests.ps1` additionally checks the network rules of the Bicep templates.
 
 | Test file | Script |
 |---|---|
@@ -21,6 +21,7 @@ Every script in `scripts/` has a test file named after it (`TechHubRunner.psm1` 
 | `Invoke-Sql.Tests.ps1` | `Invoke-Sql.ps1` |
 | `Manage-EntraId.Tests.ps1` | `Manage-EntraId.ps1` |
 | `Normalize-Images.Tests.ps1` | `Normalize-Images.ps1` |
+| `TechHubRunner.Tests.ps1` | `TechHubRunner.psm1` |
 | `Remove-OldContainerImages.Tests.ps1` | `Remove-OldContainerImages.ps1` |
 | `Renew-WildcardCertificates.Tests.ps1` | `Renew-WildcardCertificates.ps1` |
 | `Restore-Database.Tests.ps1` | `Restore-Database.ps1` |

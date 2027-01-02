@@ -441,6 +441,28 @@ dotnet_naming_style.begins_with_underscore.word_separator =
 dotnet_naming_style.begins_with_underscore.capitalization = camel_case
 
 ##############################
+# Test projects
+# Keep in sync with tests/Directory.Build.props, which explains each rule
+##############################
+[tests/**.cs]
+dotnet_diagnostic.CA1001.severity = none
+dotnet_diagnostic.CA1031.severity = none
+dotnet_diagnostic.CA1032.severity = none
+dotnet_diagnostic.CA1034.severity = none
+dotnet_diagnostic.CA1062.severity = none
+dotnet_diagnostic.CA1063.severity = none
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1711.severity = none
+dotnet_diagnostic.CA1812.severity = none
+dotnet_diagnostic.CA1816.severity = none
+dotnet_diagnostic.CA1849.severity = none
+dotnet_diagnostic.CA2000.severity = none
+dotnet_diagnostic.CA2025.severity = none
+dotnet_diagnostic.CA2234.severity = none
+dotnet_diagnostic.CA5399.severity = none
+dotnet_diagnostic.CA5400.severity = none
+
+##############################
 # JSON, YAML, XML files
 ##############################
 [*.{json,yaml,yml}]

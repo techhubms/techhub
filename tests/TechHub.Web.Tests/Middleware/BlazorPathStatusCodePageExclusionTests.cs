@@ -8,7 +8,7 @@ namespace TechHub.Web.Tests.Middleware;
 
 /// <summary>
 /// Verifies that <c>/_blazor/*</c> paths are excluded from
-/// <see cref="StatusCodePagesExtensions.UseStatusCodePagesWithReExecute"/> so that a 404
+/// <see cref="StatusCodePagesExtensions.UseStatusCodePagesWithReExecute(IApplicationBuilder, string, string, bool)"/> so that a 404
 /// from a gone Blazor circuit is returned as-is rather than being re-executed through
 /// <c>/not-found</c>.
 ///
