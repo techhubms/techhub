@@ -45,8 +45,8 @@ Describe "Build-Images" {
 
             $builds = @(Get-CliCalls $cli '^docker build')
             $builds | Should -HaveCount 2
-            $builds[0] | Should -Be 'docker build -f src/TechHub.Api/Dockerfile -t ghcr.io/someone/techhub-api:t-1 .'
-            $builds[1] | Should -Be 'docker build -f src/TechHub.Web/Dockerfile -t ghcr.io/someone/techhub-web:t-1 .'
+            $builds[0] | Should -Be 'docker build --provenance=false -f src/TechHub.Api/Dockerfile -t ghcr.io/someone/techhub-api:t-1 .'
+            $builds[1] | Should -Be 'docker build --provenance=false -f src/TechHub.Web/Dockerfile -t ghcr.io/someone/techhub-web:t-1 .'
         }
     }
 

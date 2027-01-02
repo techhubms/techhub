@@ -21,6 +21,7 @@ Every script in `scripts/` has a test file named after it (`TechHubRunner.psm1` 
 | `Invoke-Sql.Tests.ps1` | `Invoke-Sql.ps1` |
 | `Manage-EntraId.Tests.ps1` | `Manage-EntraId.ps1` |
 | `Normalize-Images.Tests.ps1` | `Normalize-Images.ps1` |
+| `Remove-OldContainerImages.Tests.ps1` | `Remove-OldContainerImages.ps1` |
 | `Renew-WildcardCertificates.Tests.ps1` | `Renew-WildcardCertificates.ps1` |
 | `Restore-Database.Tests.ps1` | `Restore-Database.ps1` |
 | `Set-DatabaseLeastPrivilege.Tests.ps1` | `Set-DatabaseLeastPrivilege.ps1` |

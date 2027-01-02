@@ -143,6 +143,7 @@ PowerShell automation scripts for development, deployment, and maintenance. All 
 #### Build and deploy
 
 - **`Build-Images.ps1`** - Builds the API and Web Docker images and pushes them to `ghcr.io`
+- **`Remove-OldContainerImages.ps1`** - Deletes old image versions from `ghcr.io`, keeping recent ones
 - **`Deploy-Infrastructure.ps1`** - Phase 1 Azure infrastructure deployment (Bicep)
   - Deploys networking, identity, Key Vault, PostgreSQL, AI Foundry, ACS, monitoring, and governance
   - Modes: validate, whatif, deploy. `-LinkEmailDomain` links the verified ACS email domain
