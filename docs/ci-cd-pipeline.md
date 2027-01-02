@@ -101,7 +101,7 @@ Run only on `main` after the quality gate passes, and never on PRs.
    - Automatically detects whether `infra/` or `scripts/` files have changed since the last successful deploy:
      - **Full deploy** (infrastructure changed): runs `Deploy-Infrastructure.ps1` (Phase 1: Bicep infra), then `Deploy-Applications.ps1` (Phase 2: API + Web App Service Bicep)
      - **Fast update** (no infrastructure changes): runs `Deploy-Application.ps1` - updates the App Service sites' container image tags only (`az webapp config set`), no Bicep evaluation
-     - **Known issue**: the detection never finds the previous deployment (it filters on fields that GitHub leaves empty), so every run currently takes the full path. The post-deploy gate and automatic rollback below therefore don't run from CD
+     - **Known issue** ([#689](https://github.com/techhubms/techhub/issues/689)): the detection never finds the previous deployment (it filters on fields that GitHub leaves empty), so every run currently takes the full path. The post-deploy gate and automatic rollback below therefore don't run from CD
    - `Deploy-Application.ps1` also sets the `DEPLOY_IMAGE_TAG` app setting and runs the [post-deploy gate](#post-deploy-gate)
    - Creates an Application Insights release annotation (see [Release Annotations](#release-annotations))
    - Polls representative pages and the SignalR `/_blazor/negotiate` request until they answer 200 (negotiate within 5 seconds), for at most 10 minutes, then runs E2E tests against production (excluding `Category=Performance` and `Category=DevEnvironment`). The E2E run and the poll send the [E2E rate-limit bypass token](#e2e-rate-limit-bypass)

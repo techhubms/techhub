@@ -145,7 +145,7 @@ The pipeline detects whether `infra/` or `scripts/` changed since last successfu
 - **Infra changed** → `Deploy-Infrastructure.ps1` + `Deploy-Applications.ps1` (~10 min)
 - **Code only** → `Deploy-Application.ps1 -Tag <tag>` (~1 min)
 
-**Known issue**: the detection never finds the previous deployment, so every run currently takes the "infra changed" path (see [docs/ci-cd-pipeline.md](../docs/ci-cd-pipeline.md#main-branch-deployment-jobs)).
+**Known issue** ([#689](https://github.com/techhubms/techhub/issues/689)): the detection never finds the previous deployment, so every run currently takes the "infra changed" path (see [docs/ci-cd-pipeline.md](../docs/ci-cd-pipeline.md#main-branch-deployment-jobs)).
 
 ### Local development (Phase 1 only)
 

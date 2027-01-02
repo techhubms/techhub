@@ -108,7 +108,7 @@ The CD workflow detects whether `infra/` or `scripts/` changed since the last su
 | Infrastructure/scripts | `Deploy-Infrastructure.ps1` → `Deploy-Applications.ps1` (full Bicep) | ~10 min |
 | Code only (C#, tests, docs) | `Deploy-Application.ps1 -Tag <tag>` (fast image swap) | ~1 min |
 
-**Known issue**: the detection never finds the previous deployment, so every run currently takes the full Bicep path (see [docs/ci-cd-pipeline.md](../docs/ci-cd-pipeline.md#main-branch-deployment-jobs)).
+**Known issue** ([#689](https://github.com/techhubms/techhub/issues/689)): the detection never finds the previous deployment, so every run currently takes the full Bicep path (see [docs/ci-cd-pipeline.md](../docs/ci-cd-pipeline.md#main-branch-deployment-jobs)).
 
 ## Testing
 
