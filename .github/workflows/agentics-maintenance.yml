@@ -201,7 +201,7 @@ jobs:
       - name: Install gh-aw
         uses: github/gh-aw-actions/setup-cli@77d9990c6365a3aec005be071518ac236abafce5
         with:
-          version: 77d9990c6365a3aec005be071518ac236abafce5
+          version: v1.4.8
 
       - name: Run operation
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
