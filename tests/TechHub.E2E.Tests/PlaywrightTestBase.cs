@@ -68,7 +68,7 @@ public abstract class PlaywrightTestBase : IAsyncLifetime
         }
         catch (Exception ex) when (ex is not PlaywrightException and not OperationCanceledException)
         {
-            firstUnexpected ??= System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
+            firstUnexpected = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
         }
 
         try
@@ -106,7 +106,9 @@ public abstract class PlaywrightTestBase : IAsyncLifetime
         }
         catch (Exception ex) when (ex is not PlaywrightException and not TimeoutException and not OperationCanceledException)
         {
+#pragma warning disable CA1508 // False positive: an earlier catch block may already have assigned firstUnexpected
             firstUnexpected ??= System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
+#pragma warning restore CA1508
         }
 
         try
@@ -122,7 +124,9 @@ public abstract class PlaywrightTestBase : IAsyncLifetime
         }
         catch (Exception ex) when (ex is not PlaywrightException and not OperationCanceledException)
         {
+#pragma warning disable CA1508 // False positive: an earlier catch block may already have assigned firstUnexpected
             firstUnexpected ??= System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
+#pragma warning restore CA1508
         }
 
         try
@@ -139,7 +143,9 @@ public abstract class PlaywrightTestBase : IAsyncLifetime
         }
         catch (Exception ex) when (ex is not PlaywrightException and not OperationCanceledException)
         {
+#pragma warning disable CA1508 // False positive: an earlier catch block may already have assigned firstUnexpected
             firstUnexpected ??= System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
+#pragma warning restore CA1508
         }
 
         // Re-throw the first unexpected exception (if any) after all cleanup has completed.

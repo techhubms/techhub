@@ -1,3 +1,4 @@
+using System.Globalization;
 using FluentAssertions;
 using Moq;
 using TechHub.Core.Models;
@@ -130,7 +131,7 @@ public class AuthorCacheTests
 
     private sealed class TestTimeProvider : TimeProvider
     {
-        public DateTimeOffset Now { get; set; } = DateTimeOffset.Parse("2026-01-01T00:00:00Z");
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.Parse("2026-01-01T00:00:00Z", CultureInfo.InvariantCulture);
         public override DateTimeOffset GetUtcNow() => Now;
     }
 }

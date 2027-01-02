@@ -272,5 +272,4 @@ public class ProductCatalogMigrationTests : IClassFixture<DatabaseFixture<Produc
     {
         (await ParentOfAsync(product)).Should().Be("Microsoft Azure");
     }
-
 }

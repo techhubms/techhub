@@ -401,7 +401,7 @@ public class NavigationTests : PlaywrightTestBase
         {
             var card = cards.Nth(i);
             var cardHref = await card.Locator(".card-link").GetHrefAsync();
-            if (cardHref != null && cardHref.StartsWith("/"))
+            if (cardHref != null && cardHref.StartsWith('/', StringComparison.Ordinal))
             {
                 internalCard = card;
                 internalHref = cardHref;
@@ -413,7 +413,7 @@ public class NavigationTests : PlaywrightTestBase
         internalCard.Should().NotBeNull("Should have at least one internal content link");
         internalHref.Should().NotBeNull();
         internalHref!.Should().StartWith("/devops/",
-            "Content cards in /devops/videos should link to /devops/{collection}/{slug}, not to another section");
+            "Content cards in /devops/videos should link to /devops/<collection>/<slug>, not to another section");
     }
 
     [Fact]

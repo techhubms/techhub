@@ -17,7 +17,7 @@ TechHub.Infrastructure/
 │   ├── Resources/           # Embedded AI prompts (content-classify-system.md, content-rewrite-system.md, content-catalog-rules.md, content-timeline-*.md, roundup-*-system.md) and newsletter HTML templates
 │   └── Roundups/            # SQL scripts for roundup content (per section and all-roundups)
 ├── Repositories/            # Repository implementations (PostgreSQL + Dapper): content, write, jobs, processed URLs, reviews, feeds, roundups, GHC features, custom pages, newsletter subscribers, background job settings
-├── Services/                # Markdown, RSS, ContentFixerService, DatabaseStatisticsService, AiCompletionClient, JsonEscapeSanitizer, ContentSyncService (test-only)
+├── Services/                # Markdown, RSS, ContentFixerService, DatabaseStatisticsService, AiCompletionClient, JsonEscapeSanitizer
 │   ├── ContentProcessing/   # Pipeline: feed ingestion, AI categorization, article enrichment
 │   ├── RoundupGeneration/   # Weekly roundup AI generation pipeline
 │   └── Newsletter/          # NewsletterService, ACS email sender, Handlebars NewsletterTemplateProvider
@@ -44,7 +44,7 @@ See [Data/Migrations/postgres/](Data/Migrations/postgres/) for complete schema a
 
 ### Frontmatter Parsing
 
-`FrontMatterParser` extracts YAML between `---` delimiters (`UnderscoredNamingConvention` maps `snake_case` to `PascalCase`). It is only reached through `MarkdownService.ParseFrontMatterAsync`, which serves the test-only file sync (`ContentSyncService`). Production content comes from the content processing pipeline, not from markdown files.
+`FrontMatterParser` extracts YAML between `---` delimiters (`UnderscoredNamingConvention` maps `snake_case` to `PascalCase`). It is only reached through `MarkdownService.ParseFrontMatterAsync`, which serves the test-only file sync (`ContentSyncService` in `tests/TechHub.TestUtilities/`). Production content comes from the content processing pipeline, not from markdown files.
 
 ### Markdown to HTML
 

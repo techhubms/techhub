@@ -168,7 +168,7 @@ For the full request processing pipeline — subdomain redirects, URL normalizat
 
 ## SEO Coverage
 
-All page types have full `SeoMetaTags` coverage:
+These page types have full `SeoMetaTags` coverage. The newsletter, not-found and error pages don't use it:
 
 | Page type | Content type | Description source |
 |---|---|---|

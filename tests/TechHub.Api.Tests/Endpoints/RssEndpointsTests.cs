@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Xml.Linq;
 using FluentAssertions;
@@ -28,7 +29,7 @@ public class RssEndpointsTests : IClassFixture<TechHubIntegrationTestApiFactory>
         if (response.StatusCode != HttpStatusCode.OK)
         {
             var errorContent = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-            throw new Exception($"Expected OK but got {response.StatusCode}. Response: {errorContent}");
+            throw new InvalidOperationException($"Expected OK but got {response.StatusCode}. Response: {errorContent}");
         }
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -123,7 +124,7 @@ public class RssEndpointsTests : IClassFixture<TechHubIntegrationTestApiFactory>
         if (items.Count > 1)
         {
             var dates = items
-                .Select(item => DateTime.Parse(item.Element("pubDate")?.Value ?? ""))
+                .Select(item => DateTime.Parse(item.Element("pubDate")?.Value ?? "", CultureInfo.InvariantCulture))
                 .ToList();
 
             // Verify descending order (newest first)
@@ -159,7 +160,7 @@ public class RssEndpointsTests : IClassFixture<TechHubIntegrationTestApiFactory>
         pubDate.Should().NotBeNull();
 
         // RFC1123 format can be parsed by DateTime
-        var parsed = DateTime.Parse(pubDate!);
+        var parsed = DateTime.Parse(pubDate!, CultureInfo.InvariantCulture);
         parsed.Should().NotBe(default);
     }
 

@@ -13,7 +13,7 @@ namespace TechHub.Infrastructure.Tests.Services;
 public class ArticleContentServiceTests
 {
     private readonly Mock<IArticleFetchClient> _mockFetchClient;
-    private readonly IArticleContentService _service;
+    private readonly Infrastructure.Services.ContentProcessing.ArticleContentService _service;
 
     public ArticleContentServiceTests()
     {

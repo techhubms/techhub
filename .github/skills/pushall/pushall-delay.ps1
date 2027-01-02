@@ -29,6 +29,16 @@ if ($MessageFile) {
     }
 }
 
+# Without a console nobody can see the countdown or press a key, so it can neither be confirmed nor aborted
+if ([Console]::IsInputRedirected) {
+    Write-Host "No interactive console, so the countdown cannot run. Nothing was confirmed or aborted."
+    Write-Host $Warning
+    if ($Message) {
+        Write-Host $Message
+    }
+    exit 2
+}
+
 # Global variable to track abort status
 $script:Aborted = $false
 

@@ -77,7 +77,7 @@ Represents individual content (articles, videos, blogs, etc.) in API responses.
 
 **Key Fields**:
 
-- `slug`: Unique identifier derived from filename
+- `slug`: Unique identifier generated from the title
 - `title`, `author`, `excerpt`: Content metadata
 - `dateEpoch`: Publication date as Unix timestamp
 - `collectionName`: Collection this item belongs to (`news`, `blogs`, `videos`, `community`, `roundups`)
@@ -239,13 +239,13 @@ Get detailed content item by section, collection, and content slug.
 
 **Response**: `200 OK`, `204 No Content` (section, collection, or slug not found), or `400 Bad Request` (invalid `sectionName`, `collectionName`, or `slug` format)
 
-**Response Body**: `ContentItemDetail` with metadata, TOC and the rendered HTML
+**Response Body**: `ContentItemDetail` with metadata and the rendered HTML
 
 ```bash
 curl -k "https://localhost:5001/api/sections/ai/collections/videos/2024-06-ai-overview"
 ```
 
-**Note**: Every valid slug returns `200 OK` with a `ContentItemDetail`. For items in externally-linking collections (`news`, `blogs`, `community`), `renderedHtml` is null because the Web app renders a summary (excerpt + a link to the original source) at the canonical URL instead. Other collections include the rendered HTML.
+**Note**: Every existing item returns `200 OK` with a `ContentItemDetail`. For items in externally-linking collections (`news`, `blogs`, `community`), `renderedHtml` is null because the Web app renders a summary (excerpt + a link to the original source) at the canonical URL instead. Other collections include the rendered HTML.
 
 ### Authors
 
@@ -423,7 +423,7 @@ Resolves a slug from the old website to the canonical URL. The Web app calls it 
 
 **Query Parameters**:
 
-- `slug` (required): Legacy slug, with or without a `YYYY-MM-DD-` prefix and `.html` extension
+- `slug` (required): Legacy slug, with or without a `YYYY-MM-DD-` prefix. A file extension such as `.html` is rejected with `400`; the Web app strips it before calling
 - `section` (optional): Section hint. When several items match, the item from this section wins
 
 **Response**: `200 OK` with `{ "url": "..." }`, `204 No Content` (no matching item), or `400 Bad Request` (invalid `slug` or `section` format)
@@ -456,15 +456,7 @@ Lookup endpoints answer a missing resource with `204` instead of `404`, because 
 
 ### 404 Not Found
 
-Returned by the items and tag cloud endpoints when the section or collection does not exist, by the RSS endpoints for unknown sections or collections, and by the GHC feature endpoints for unknown features.
-
-```json
-{
-  "type": "https://tools.ietf.org/html/rfc9110#section-15.5.5",
-  "title": "Not Found",
-  "status": 404
-}
-```
+Returned by the items and tag cloud endpoints when the section or collection does not exist, by the RSS endpoints for unknown sections or collections, and by the GHC feature endpoints for unknown sections. The items, tag cloud and GHC feature endpoints answer with an empty body.
 
 ## MCP Server
 

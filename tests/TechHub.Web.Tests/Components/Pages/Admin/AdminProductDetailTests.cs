@@ -90,10 +90,10 @@ public class AdminProductDetailTests : AdminPageTestBase
 
         // Assert — first page
         cut.Find("#product-pager .admin-pagination-info").TextContent.Should().Contain("Page 1 of 3").And.Contain("60");
-        cut.FindAll("#product-pager button").First().HasAttribute("disabled").Should().BeTrue();
+        cut.FindAll("#product-pager button")[0].HasAttribute("disabled").Should().BeTrue();
 
         // Act
-        cut.FindAll("#product-pager button").Last().Click();
+        cut.FindAll("#product-pager button")[^1].Click();
 
         // Assert
         _api.Verify(x => x.GetProductArticlesAsync(5, true, 2, 25, It.IsAny<CancellationToken>()), Times.Once);
@@ -694,7 +694,7 @@ public class AdminProductDetailTests : AdminPageTestBase
         results[0].QuerySelectorAll("button").Should().BeEmpty();
 
         // Act
-        results[1].QuerySelectorAll("button").Single(b => b.TextContent.Contains("Thumbnail")).Click();
+        results[1].QuerySelectorAll("button").Single(b => b.TextContent.Contains("Thumbnail", StringComparison.Ordinal)).Click();
 
         // Assert
         _api.Verify(x => x.AddProductFeatureContentAsync(5, 31, "videos", "new-video", true, It.IsAny<CancellationToken>()), Times.Once);

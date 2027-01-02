@@ -9,13 +9,13 @@ using TechHub.Core.Configuration;
 using TechHub.Core.Interfaces;
 using TechHub.Infrastructure.Repositories;
 
-namespace TechHub.Infrastructure.Services;
+namespace TechHub.TestUtilities;
 
 /// <summary>
-/// Synchronizes content from markdown files to database using hash-based change detection.
+/// Seeds the test database from markdown fixture files, using hash-based change detection.
 /// Entire sync runs in a transaction - rolls back on any error (fail-fast approach).
 /// </summary>
-public class ContentSyncService : IContentSyncService
+public class ContentSyncService
 {
     private readonly IDbConnection _connection;
     private readonly IMarkdownService _markdownService;
@@ -136,7 +136,8 @@ public class ContentSyncService : IContentSyncService
 
     public async Task<bool> HasContentAsync(CancellationToken ct = default)
     {
-        var count = await _connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM content_items");
+        var count = await _connection.ExecuteScalarAsync<int>(
+            new CommandDefinition("SELECT COUNT(*) FROM content_items", cancellationToken: ct));
         return count > 0;
     }
 
@@ -215,21 +216,6 @@ public class ContentSyncService : IContentSyncService
             _logger.LogError(ex, "Full sync failed - metadata transaction rolled back");
             throw;
         }
-    }
-
-    public async Task<bool> IsContentChangedAsync(CancellationToken ct = default)
-    {
-        var markdownFiles = GetMarkdownFiles();
-        var fileHashes = await ComputeFileHashesAsync(markdownFiles, ct);
-        var dbHashes = await GetDatabaseHashesAsync();
-
-        // Check if any files are new, changed, or deleted
-        var newFiles = fileHashes.Keys.Except(dbHashes.Keys).Any();
-        var deletedFiles = dbHashes.Keys.Except(fileHashes.Keys).Any();
-        var changedFiles = fileHashes.Where(kvp =>
-            dbHashes.TryGetValue(kvp.Key, out var dbHash) && dbHash != kvp.Value).Any();
-
-        return newFiles || deletedFiles || changedFiles;
     }
 
     private async Task<SyncResult> IncrementalSyncAsync(CancellationToken ct)

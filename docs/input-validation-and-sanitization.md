@@ -53,15 +53,15 @@ See [Request Pipeline, Filtering, and Static Files - Phase 5](url-routing.md#pha
 
 | Parameter type | Regex | Allowed characters |
 |---|---|---|
-| Section/collection name | `^[a-z][a-z-]*$` | Lowercase letters and hyphens, must start with letter |
-| Content slug | `^[a-z0-9][a-z0-9-]*$` | Lowercase letters, digits, and hyphens |
+| Section/collection name | `^[a-zA-Z][a-zA-Z-]*$` | Letters and hyphens, must start with letter |
+| Content slug | `^[a-z0-9][a-z0-9-]*$` (case-insensitive) | Letters, digits, and hyphens |
 | Author name | No regex — rejects `/`, `\`, `\0`, length > 200 | Any printable characters except path separators |
 
 **Where enforced**:
 
 - **API**: `ValidateRouteParameters` endpoint filter on `/api/sections` group → returns 400 Bad Request
 - **API**: `IsValidAuthorName` in `AuthorEndpoints` → returns 400 Bad Request
-- **Blazor pages**: `ContentItem.razor` and `GitHubCopilotVSCodeUpdates.razor` validate in `OnInitializedAsync` → redirect to `/not-found`
+- **Blazor pages**: `ContentItem.razor` and `GitHubCopilotVSCodeUpdates.razor` validate in `OnInitializedAsync` → render not-found content with a 404 status
 - **Blazor pages**: `SectionCollection.razor` relies on `MainLayout` validation (section must exist in `SectionCache`)
 
 ### Layer 3: API Query Parameter Validation
@@ -155,7 +155,7 @@ These are handled automatically — no application code needed:
 | XSS (Cross-Site Scripting) | All rendered output is HTML-encoded; rendered markdown is sanitized | Blazor rendering engine, `MarkdownService` |
 | SQL Injection | All queries use parameterized statements | Dapper |
 | URL Injection | Query parameters are URL-encoded | `HttpClient` / `Uri.EscapeDataString` |
-| CSRF | SignalR circuit (no form submissions) | Blazor InteractiveServer |
+| CSRF | SignalR circuit; the admin sign-out form post carries an antiforgery token | Blazor InteractiveServer, ASP.NET Core antiforgery |
 
 ## Summary: Who Validates What
 

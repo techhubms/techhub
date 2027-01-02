@@ -1,5 +1,9 @@
 <Project>
+  <!-- MSBuild only picks up the nearest Directory.Build.props, so import the repository-wide build rules -->
+  <Import Project="$(MSBuildThisFileDirectory)../Directory.Build.props" />
+
   <!-- Test-specific settings -->
+  <!-- ⚠️ IMPORTANT: Keep these suppressions in sync with the [tests/**.cs] section in .editorconfig -->
   <PropertyGroup>
     <!-- Suppress test naming conventions - underscores are standard in xUnit test names -->
     <NoWarn>$(NoWarn);CA1707</NoWarn>
@@ -9,6 +13,18 @@
     <NoWarn>$(NoWarn);CA1711</NoWarn>
     <!-- Suppress IDisposable warnings for test fixtures -->
     <NoWarn>$(NoWarn);CA1001</NoWarn>
+    <!-- Disposal: short-lived test objects die with the test process, and fixtures don't need the full dispose pattern -->
+    <NoWarn>$(NoWarn);CA2000;CA1063;CA1816;CA2025</NoWarn>
+    <!-- Argument validation: helpers are only called by test code, where a NullReferenceException fails the test anyway -->
+    <NoWarn>$(NoWarn);CA1062</NoWarn>
+    <!-- Test fakes are instantiated by DI, and factories are nested in the tests that use them -->
+    <NoWarn>$(NoWarn);CA1812;CA1034</NoWarn>
+    <!-- Custom test exceptions and best-effort cleanup don't need library conventions -->
+    <NoWarn>$(NoWarn);CA1031;CA1032</NoWarn>
+    <!-- Blocking file I/O is fine in tests -->
+    <NoWarn>$(NoWarn);CA1849</NoWarn>
+    <!-- Tests call local servers with self-signed certificates -->
+    <NoWarn>$(NoWarn);CA5399;CA5400</NoWarn>
     <!-- Use Microsoft Testing Platform (MTP) runner instead of VSTest -->
     <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
     <!-- Stop Fluent Assertions from generating an AI agent skill in .agents/ on every build -->

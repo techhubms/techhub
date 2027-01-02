@@ -120,12 +120,12 @@ public class FrontierEngineeringFeedMigrationTests : IClassFixture<DatabaseFixtu
         transaction.Rollback();
     }
 
-    private Task RestoreOldFeedAsync(string url, IDbTransaction transaction) =>
+    private Task<int> RestoreOldFeedAsync(string url, IDbTransaction transaction) =>
         _fixture.Connection.ExecuteAsync(
             "UPDATE rss_feed_configs SET name = @OldName, url = @Url WHERE name IN (@OldName, @NewName)",
             new { OldName, NewName, Url = url }, transaction);
 
-    private Task AddPostAsync(string slug, string url, string content, string feedName, IDbTransaction transaction) =>
+    private Task<int> AddPostAsync(string slug, string url, string content, string feedName, IDbTransaction transaction) =>
         _fixture.Connection.ExecuteAsync(
             """
             INSERT INTO content_items (slug, collection_name, title, content, excerpt, date_epoch, primary_section_name, external_url, author, feed_name, tags_csv, sections_bitmask, content_hash)

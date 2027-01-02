@@ -38,7 +38,7 @@ To populate a local environment with real data, or to save a snapshot to disk:
 ./scripts/Restore-Database.ps1 -Target local -UseExistingDump
 ```
 
-The `-Target` parameter accepts only `local` and `disk`. Requires VPN access to the production environment and PostgreSQL client tools installed.
+The `-Target` parameter accepts only `local` and `disk`. Requires PostgreSQL client tools and an `az login` session with access to the production database. The script adds a temporary firewall rule for your IP; if it cannot, your IP must be in `ADMIN_IP_ADDRESSES` or you need VPN access.
 
 `-UseExistingDump` selects the most recently modified `db-restore-*.dump` or `db-backup-*.dump`
 file directly in the workspace `.tmp/` directory and skips production access. It fails explicitly
@@ -262,7 +262,7 @@ See [admin-authentication.md](admin-authentication.md) for authentication setup.
 - **YouTube videos**: Processed using only available metadata (no automatic transcript fetch);
   transcripts can be provided manually via the admin UI or batch script
 - **AI API failures**: Retried up to `MaxRetries` times (configurable in `AiCategorizationOptions`)
-- **Rate limiting**: Configurable delay between AI calls (`RateLimitDelaySeconds`)
+- **Rate limiting**: A rate-limited AI call waits as long as the service asks, or `RateLimitDelaySeconds`, before retrying. Roundup generation also pauses that long between calls. `RequestDelayMs` spaces out items within a processing run
 
 ### Content Processor Configuration
 
@@ -274,11 +274,10 @@ Configured under `"ContentProcessor"` in `appsettings.json`:
 | `IntervalMinutes` | `1` | How often the scheduler checks for due feeds, not how often every feed is downloaded |
 | `ItemAgeLimitDays` | `365` | RSS items older than this are skipped at ingestion |
 | `RequestDelayMs` | `10000` | Delay between items within a run, to avoid AI and site rate limits |
-| `RequestTimeoutSeconds` | `30` | Declared in the options class, but the HTTP clients use fixed timeouts configured in the API startup |
 | `MaxItemsPerRun` | `0` | Maximum new items per run (`0` = unlimited) |
 | `MaxYouTubeTagCount` | `15` | YouTube videos with more tags are assumed to be tag-spammed and their tags are ignored. `0` disables YouTube tag fetching |
 | `FailedUrlRetentionDays` | `7` | Failed URL records older than this are purged so the URLs are retried. `0` keeps them forever |
-| `PurgeJobKeepCount` | `500` | Number of recent job records kept. Older ones are deleted at the end of each run |
+| `PurgeJobKeepCount` | `500` | Number of scheduled, completed content-processing job records kept. Older ones are deleted at the end of each run |
 | `BrowserUserAgent` | none (required) | User-Agent for article and YouTube requests. Startup fails when it is empty |
 | `SubcollectionRules` | see below | Rules that route items into lookup tables |
 
@@ -324,7 +323,7 @@ are not affected.
 
 ## Scheduling
 
-Three hosted services in `TechHub.Api` run the background jobs. Each one waits for startup
+Four hosted services in `TechHub.Api` run the content jobs. Each one waits for startup
 (migrations) to finish before doing anything.
 
 | Service | Schedule | Trigger types |
@@ -332,6 +331,7 @@ Three hosted services in `TechHub.Api` run the background jobs. Each one waits f
 | `ContentProcessingBackgroundService` | On startup (when enabled), then every `IntervalMinutes` | `scheduled`, `manual` |
 | `RoundupGeneratorBackgroundService` | Every Monday at `RunHourUtc` | `scheduled`, `manual` (including regenerate) |
 | `ContentFixerBackgroundService` | None | `manual` only |
+| `TimelineBackfillBackgroundService` | None | `manual` only |
 
 Scheduled processing only downloads feeds whose `pollingIntervalMinutes` has elapsed since
 `lastCheckedAt`; never-checked feeds are due immediately. Failed downloads also advance the check
@@ -351,6 +351,7 @@ Every actual run is recorded in `content_processing_jobs` with one of these job 
 | `ad-hoc-processing` | Single URL added from the admin UI |
 | `roundup-generation` | Weekly roundup generation |
 | `content-cleanup` | Content fixer |
+| `timeline-backfill` | Timeline backfill |
 
 Job statuses are `running`, `completed`, `failed` and `aborted`. Jobs still `running` after a crash
 or restart are marked aborted on the next startup.
@@ -364,7 +365,7 @@ A scheduled run happens only when **both** gates are open:
 2. The job's row in the `background_job_settings` table (`ContentProcessor`, `RoundupGenerator`) has
    `enabled = true`. Admins can change it at runtime on `/admin/settings`.
 
-**Manual triggers bypass both gates.** An admin can always start a run from the dashboard, even in
+**Manual triggers bypass both gates.** An admin can always start a run from `/admin/settings`, even in
 environments where scheduling is off. The newsletter job uses the same table, see
 [newsletter.md](newsletter.md). Admin endpoints are described in [admin.md](admin.md).
 
@@ -460,7 +461,7 @@ Event kinds are `announced`, `preview`, `ga`, `launch`, `release`, `deprecation`
 ### Timeline Backfill
 
 Existing articles are scanned by `TimelineBackfillBackgroundService`, a manual-trigger-only job (job type `timeline-backfill`). Use
-the **Backfill Timeline** button on the admin dashboard or `POST /api/admin/timeline-backfill/trigger` (see [admin.md](admin.md)). The same pass also
+the **Backfill Timeline** button on `/admin/settings` or `POST /api/admin/timeline-backfill/trigger` (see [admin.md](admin.md)). The same pass also
 names the products of the article again, so it is the way to refresh the product links of stored articles after the catalog rules change.
 
 - Reads the stored excerpt and article text (the text continues after the excerpt, so both are sent) and sends them to the `TimelineExtraction` profile (`gpt-6-luna`: it extracts product and feature mentions as well as dated facts, and does not decide whether an article belongs on the site) with a dedicated prompt (`content-timeline-extract-system.md`) that shares its event and naming rules with the classify prompt (`content-timeline-rules.md`, `content-catalog-rules.md`; see [How the AI Is Asked](product-catalog.md#how-the-ai-is-asked))
@@ -530,8 +531,8 @@ If an article was skipped with an unexpected reason:
 ## Content Fixer
 
 `ContentFixerBackgroundService` performs bulk content quality fixes across all items in the
-database. It runs on-demand via the admin dashboard (manual trigger only), is recorded as a
-`content-cleanup` job, and clears the content cache when changes were applied directly.
+database. It runs on-demand from `/admin/reviews` (manual trigger only), is recorded as a
+`content-cleanup` job, and clears the content cache when the run found something to fix.
 
 ### Fix Operations
 
@@ -539,7 +540,7 @@ database. It runs on-demand via the admin dashboard (manual trigger only), is re
 |---|---|
 | **Tag normalization** | Adds missing collection/section tags, removes deprecated tags |
 | **Author normalization** | Renames the author `Tech Hub Team` to `TechHub`. This is the only rule |
-| **Markdown repair** | Fixes formatting issues (heading spacing, whitespace, HTML entities) |
+| **Markdown repair** | Fixes formatting issues (heading spacing, whitespace) |
 | **Markdown validation** | Detects structural issues via Markdig AST (empty headings, broken links) |
 
 ### Content Review Queue
@@ -550,7 +551,7 @@ automated changes are applied to content.
 
 **Review workflow**:
 
-1. Admin triggers a content fixer run from the dashboard
+1. Admin triggers a content fixer run from the Reviews page
 2. The fixer scans all content and creates review records for proposed changes
 3. Admin navigates to **Reviews** (`/admin/reviews`) to see pending changes
 4. Each review shows the change type (tags/markdown/author/validation), original value, and fixed value

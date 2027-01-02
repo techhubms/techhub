@@ -637,7 +637,7 @@ public class TagFilteringTests : PlaywrightTestBase
         var match = System.Text.RegularExpressions.Regex.Match(tagText, @"\((\d{1,3}(?:,\d{3})*)\)$");
         if (match.Success)
         {
-            var countString = match.Groups[1].Value.Replace(",", "");
+            var countString = match.Groups[1].Value.Replace(",", "", StringComparison.Ordinal);
             if (int.TryParse(countString, out var count))
             {
                 return count;

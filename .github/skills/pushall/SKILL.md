@@ -41,6 +41,8 @@ description: "Step-by-step workflow for safely and precisely executing code and 
 
 ## Step-by-Step Git Commit, Rebase, Conflict Resolution, and Push Workflow
 
+**Countdown exit code 2**: `pushall-delay.ps1` exits with code 2 when there is no interactive console, which is the normal case when an agent runs it. This is neither an abort nor a failure, and it applies to every step that runs the countdown. If the user's request already asked for that action, tell them what you are about to do and continue as for exit code 0. Otherwise ask them to confirm first, and treat a refusal as exit code 1.
+
 1. **MANDATORY AND CRITICAL, DO NOT SKIP**: This file contains 11 absolute critical requirements at the top. Make an optimized list for yourself without losing ANY instruction or the intent behind it and tell me you did this, without showing me the list. Use this checklist internally to validate you did everything correct. These are your 11 commandments.
 
 2. **Check current branch:**

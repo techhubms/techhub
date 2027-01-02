@@ -558,13 +558,13 @@ Date range is stored as query parameters:
 **Parameter handling**:
 
 - If no date parameters in URL: defaults to last 90 days
-- URL is updated via `history.replaceState` (no full page reload)
+- URL is updated by replacing the current history entry (no full page reload)
 - When combined with tags: `?tags=ai,azure&from=2024-01-01&to=2024-06-30`
 - Existing query parameters (tags) are preserved when dates change
 
 ### Render Mode Architecture
 
-The `DateRangeSlider` is an **interactive island** (`InteractiveServerRenderMode` with prerender) hosted inside static SSR parent pages (`Section.razor`, `SectionCollection.razor`). Because the parent pages are static SSR, they cannot call `NavigationManager.NavigateTo()` during the interactive phase. The slider handles URL updates directly by injecting its own `NavigationManager` within the interactive context.
+`DateRangeSlider` is a child of `SectionCollection.razor` and, like all pages, runs in the global InteractiveServer render mode (see [render-modes.md](render-modes.md)). It only reports changes through `OnDateRangeChanged`; the parent page owns the URL.
 
 ### Integration with Tag Cloud
 

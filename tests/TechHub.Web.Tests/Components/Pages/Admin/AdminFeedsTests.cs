@@ -65,7 +65,7 @@ public class AdminFeedsTests : AdminPageTestBase
         // Assert
         cut.FindAll("tbody tr td:first-child").Select(cell => cell.TextContent.Trim()).Should().Equal(first, second);
         cut.Find("th[aria-sort]").GetAttribute("aria-sort").Should().Be("ascending");
-        cut.FindAll("thead button").Single(b => b.TextContent.Contains(column)).Click();
+        cut.FindAll("thead button").Single(b => b.TextContent.Contains(column, StringComparison.Ordinal)).Click();
         cut.FindAll("tbody tr td:first-child").Select(cell => cell.TextContent.Trim()).Should().Equal(second, first);
         cut.Find("th[aria-sort]").GetAttribute("aria-sort").Should().Be("descending");
         _api.Verify(x => x.GetFeedConfigsAsync(It.IsAny<CancellationToken>()), Times.Once);
@@ -97,7 +97,7 @@ public class AdminFeedsTests : AdminPageTestBase
         SetupFeeds([CreateFeed(1, "Zulu"), CreateFeed(2, "Alpha")]);
         var cut = Render<AdminFeeds>();
         cut.FindAll("thead button").Single(b => b.TextContent.Trim() == "Name").Click();
-        cut.FindAll("thead button").Single(b => b.TextContent.Contains("Name")).Click();
+        cut.FindAll("thead button").Single(b => b.TextContent.Contains("Name", StringComparison.Ordinal)).Click();
         SetupFeeds([CreateFeed(3, "Beta"), CreateFeed(4, "Gamma")]);
 
         // Act

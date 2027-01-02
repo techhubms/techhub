@@ -12,7 +12,7 @@ public class TimelineEventParserTests
 {
     private static readonly DateOnly _publicationDate = new(2026, 3, 14);
 
-    private static JsonElement Array(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    private static JsonElement Array(string json) => JsonElement.Parse(json);
 
     private static string Event(
         string kind = "ga",

@@ -82,7 +82,7 @@ CSS files are defined once in `TechHub.Web.Configuration.CssFiles.All` and refer
 | **Static (module)**   | Every page, needs ES module scope | `<script type="module" src="@Assets[...]">` |
 | **Static (plain)**    | Every page, no module features    | `<script src="@Assets[...]" defer>`           |
 | **Dynamic ES Module** | Only some pages need it           | `import('./js/file.js')` via ImportMap             |
-| **External CDN**      | Third-party library     | Dynamic `loadScript()` with SRI          |
+| **External CDN**      | Third-party library     | Dynamic `loadScript()`                   |
 
 ### Fingerprinting (Cache Busting)
 
@@ -101,6 +101,7 @@ CSS files are defined once in `TechHub.Web.Configuration.CssFiles.All` and refer
 | `sidebar-toggle.js`   | Desktop sidebar collapse/expand with cookie persistence | Static (defer)   |
 | `hero-banner.js`      | Hero banner collapse/expand with cookie persistence | Static (defer) |
 | `content-links.js`    | Opens links to content (`data-content-link`) in a new tab on a desktop, same tab on touch devices | Static (defer) |
+| `text-filter.js`      | Hides the items that don't contain the typed text (`data-text-filter`) | Static (defer) |
 | `page-scripts.js`     | CDN loading, page init functions (mermaid, highlight.js, TOC, custom pages), script lifecycle | Static ES module (listed under `DynamicLoad` in `JsFiles.cs`) |
 | `custom-pages.js`     | Collapsible sections for SDLC/DX pages, feature filters, expandable badges | Dynamic (imported by `initCustomPages`) |
 | `date-range-slider.js` | Date range slider client-side clamping           | Dynamic          |
@@ -145,7 +146,7 @@ Versions and SRI hashes centralized in [Configuration/CdnLibraries.cs](Configura
 
 ### Page Script Lifecycle
 
-Every routable page declares `@inherits PageComponentBase` ([Components/PageComponentBase.cs](Components/PageComponentBase.cs)). The base class implements `OnAfterRenderAsync` and runs the JS lifecycle, so pages normally do **not** override `OnAfterRenderAsync` for scripts. If a page needs its own post-render logic, override it and call `await base.OnAfterRenderAsync(firstRender)` at the end.
+Every routable page except `AdminLogin` declares `@inherits PageComponentBase` ([Components/PageComponentBase.cs](Components/PageComponentBase.cs)). The base class implements `OnAfterRenderAsync` and runs the JS lifecycle, so pages normally do **not** override `OnAfterRenderAsync` for scripts. If a page needs its own post-render logic, override it and call `await base.OnAfterRenderAsync(firstRender)` at the end.
 
 Pages configure the lifecycle by overriding properties:
 
@@ -194,7 +195,7 @@ Images provided in three formats: JPEG XL (`.jxl`, best compression), WebP (`.we
 Section backgrounds: `/images/section-backgrounds/{section-name}.{format}`
 
 - CSS backgrounds: Reference `.webp`
-- `<img>` tags: Use the `ResponsiveImage` component for automatic `<picture>` generation (it exists but no page uses it today)
+- `<img>` tags: Wrap in `<picture>` with the `.jxl` and `.webp` sources and a `.jpg` fallback
 
 ### Loading Rules
 
@@ -204,7 +205,7 @@ Section backgrounds: `/images/section-backgrounds/{section-name}.{format}`
 
 ## Static Files & Browser Caching
 
-`StaticFilesCacheMiddleware` provides centralized cache control. Placed first in pipeline.
+`StaticFilesCacheMiddleware` provides centralized cache control. It runs just before `UseStaticFiles`.
 
 | Asset Type | Cache Strategy |
 |---|---|
@@ -249,7 +250,7 @@ Hamburger menu at ≤ 1292px breakpoint (`NavHeader.razor.css`, `SubNav.razor.cs
 
 **Z-index stacking**: Nav header (1002) > Menu panel (1001) > Overlay (1000)
 
-**Sidebar on mobile**: `MobileSidebarToolbar` + `MobileSidebarPanel` — `display: contents` on desktop, a button bar with one toggleable panel at a time on mobile. Panels take `Label`, `Icon` and `HasActiveFilter`. `MobileSidebarCollapse` (a single collapse wrapper, tested but not used by any page) is the older pattern; use the toolbar and panels. Both use Blazor `@onclick` (not `<details>/<summary>`). Note: comments in `MobileSidebarCollapse.razor` and `MobileSidebarToolbar.razor` mention 1024px, but the CSS breakpoint is 1292px.
+**Sidebar on mobile**: `MobileSidebarToolbar` + `MobileSidebarPanel` — `display: contents` on desktop, a button bar with one toggleable panel at a time on mobile. Panels take `Label`, `Icon` and `HasActiveFilter`. `MobileSidebarCollapse` (a single collapse wrapper, tested but not used by any page) is the older pattern; use the toolbar and panels. Both use Blazor `@onclick` (not `<details>/<summary>`).
 
 **Desktop sidebar collapse**: `SidebarToggle` (rendered at the top of every `<aside class="sidebar">`) calls `TechHub.sidebar.toggle()`. State lives in the `sidebar-collapsed` cookie; `App.razor` reads it during SSR and sets the `sidebar-collapsed` class on `<html>` (`HtmlClass`), so there is no flash. Layout is in `css/page-container.css`, hiding rules in `css/sidebar.css`.
 
@@ -266,7 +267,7 @@ Custom pages (`IsCustom = true`) ordered by `Order` then `Title`. First 2 visibl
 
 ## Client-Side Navigation Without Re-Renders
 
-Use `history.pushState` for URL updates without triggering Blazor navigation (e.g., switching collections within a page). `OnParametersSetAsync` still handles browser back/forward. Call `StateHasChanged()` manually for partial re-renders.
+Update the URL with `NavigationManager.NavigateTo` and `ReplaceHistoryEntry = true` (see `SectionCollection.UpdateUrl`). The component stays mounted, and `OnParametersSetAsync` handles the new values.
 
 ## Component Catalog
 
@@ -295,7 +296,7 @@ Generated from the directory contents (`list_dir` on `Components/`). Re-check th
 | `NewsletterSubscribe`, `NewsletterConfirm`, `NewsletterManage`, `NewsletterUnsubscribe` | `/newsletter/subscribe`, `/confirm`, `/manage`, `/unsubscribe` (see [docs/newsletter.md](../../docs/newsletter.md)) |
 | `Admin*` (`Components/Pages/Admin/`) | `/admin` and `/admin/*`, rendered with `AdminLayout` (see [docs/admin.md](../../docs/admin.md) and [docs/admin-authentication.md](../../docs/admin-authentication.md)) |
 
-Admin pages: `AdminDashboard`, `AdminContentItems`, `AdminContentPreview`, `AdminCustomPages`, `AdminFeeds`, `AdminLogin` (+ `AdminLoginContent`), `AdminNewsletter`, `AdminNewsletterSendLog`, `AdminProcessedUrls`, `AdminProductDetail` (tabs through the optional `Tab` route parameter: general, `features`, `plans`, `surfaces`, `dates`, `articles`), `AdminProducts` (a nested table: children are indented below their parent; with the shared `CatalogGlossary` explanation), `AdminReviews` (composes `ReviewOverview` and `ContentFixReviews`), `AdminSettings`, `AdminStatistics`, `AdminVscodeUpdates`. They declare `@rendermode InteractiveServer` explicitly. The admin menu (top-level groups and their sub menu pages) is defined in `Components/Layout/AdminNavigation.cs`: add a new admin page there as well. A page puts its Refresh button in `AdminSubbarAction` so it shows in the sub menu bar.
+Admin pages: `AdminDashboard`, `AdminContentItems`, `AdminContentPreview`, `AdminCustomPages`, `AdminFeatureToggles`, `AdminFeeds`, `AdminLogin` (+ `AdminLoginContent`), `AdminNewsletter`, `AdminNewsletterSendLog`, `AdminProcessedUrls`, `AdminProductDetail` (tabs through the optional `Tab` route parameter: general, `features`, `plans`, `surfaces`, `dates`, `articles`), `AdminProducts` (a nested table: children are indented below their parent; with the shared `CatalogGlossary` explanation), `AdminReviews` (composes `ReviewOverview` and `ContentFixReviews`), `AdminSettings`, `AdminStatistics`, `AdminVscodeUpdates`. They declare `@rendermode InteractiveServer` explicitly, except `AdminLogin`. The admin menu (top-level groups and their sub menu pages) is defined in `Components/Layout/AdminNavigation.cs`: add a new admin page there as well. A page puts its Refresh button in `AdminSubbarAction` so it shows in the sub menu bar.
 
 **Sidebar**: `SidebarToggle`, `MobileSidebarToolbar`, `MobileSidebarPanel`, `SidebarSearch`, `SidebarTagCloud`, `SidebarToc`, `DateRangeSlider`
 
@@ -304,8 +305,6 @@ Admin pages: `AdminDashboard`, `AdminContentItems`, `AdminContentPreview`, `Admi
 **Admin modals**: `AddContentModal`, `ContentItemEditorModal`, `JsonEditorModal`
 
 **Admin review components**: `ReviewOverview` (review cards, product-name queue and features to review; data in `ReviewOverviewData`) and `ContentFixReviews` (content fixer proposals with the Run Cleanup button)
-
-**Unused components** (exist, but no page or component renders them; keep or delete deliberately): `ResponsiveImage`, `MobileSidebarCollapse` (only tests render it), `SidebarRssLinks`
 
 **Services** (`Services/`): `TechHubApiClient` / `ITechHubApiClient`, `AdminTokenDelegatingHandler`, `BrandingService`, `FaviconService`, `ErrorService`, `DateHelper`, `SectionHelper`, `ContentGridStateCache`, `HomepageStatsState`, `SectionCacheRefreshService`, `SectionCacheHealthCheck` (the `SectionCache` itself lives in `TechHub.Core.Models`), `HeroBannerCache` (+ `HeroBannerCacheRefreshService`), `ApiHealthCheck`
 

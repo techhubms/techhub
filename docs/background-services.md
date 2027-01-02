@@ -1,6 +1,6 @@
 # Background Services
 
-The API runs several hosted services for startup work, content ingestion, roundup generation, content cleanup and newsletter delivery. The Web app runs two small services that keep its in-memory caches fresh. This document covers what each service does, when it runs, and how scheduled runs are enabled, disabled and triggered manually.
+The API runs several hosted services for startup work, content ingestion, roundup generation, content cleanup, timeline backfill and newsletter delivery. The Web app runs three small services that keep its in-memory caches fresh. This document covers what each service does, when it runs, and how scheduled runs are enabled, disabled and triggered manually.
 
 ## Overview
 
@@ -10,9 +10,11 @@ The API runs several hosted services for startup work, content ingestion, roundu
 | `ContentProcessingBackgroundService` | API | Checks due feeds at startup (when enabled), then every `IntervalMinutes` (default 1) | `ContentProcessor:Enabled` and DB setting `ContentProcessor` | `content-processing` |
 | `RoundupGeneratorBackgroundService` | API | Mondays at `RunHourUtc` (default 08:00 UTC) | `RoundupGenerator:Enabled` and DB setting `RoundupGenerator` | `roundup-generation` |
 | `ContentFixerBackgroundService` | API | Manual trigger only | - | `content-cleanup` |
+| `TimelineBackfillBackgroundService` | API | Manual trigger only | - | `timeline-backfill` |
 | `NewsletterBackgroundService` | API | Every `CheckIntervalMinutes` (default 30) | `Newsletter:ScheduledSendEnabled` and DB setting `Newsletter` | No, uses `newsletter_send_log` |
 | `SectionCacheRefreshService` | Web | At startup, then every 5 minutes | - | No |
 | `HeroBannerCacheRefreshService` | Web | Every 5 minutes | - | No |
+| `FeatureToggleCacheRefreshService` | Web | At startup, then every 30 seconds | - | No |
 
 Ad-hoc URL processing from the admin UI (`/api/admin/urls/process`) runs inside the request and records an `ad-hoc-processing` job. Sources are in `src/TechHub.Api/Services/` and `src/TechHub.Web/Services/`.
 
@@ -32,11 +34,15 @@ Fetches due enabled RSS feeds, categorizes new items with AI and writes them to 
 
 ## Roundup Generator
 
-Generates the weekly roundup for every section for the previous Monday to Sunday week and writes it to `content_items`. The service sleeps until the next Monday at `RunHourUtc` (UTC), and skips weeks whose roundup already exists. An admin can also regenerate one roundup: the API deletes the existing item and queues a run for that item's week, bypassing the "already exists" check. See [content-processing.md](content-processing.md) for the pipeline.
+Generates the weekly roundup for every section for the previous Monday to Sunday week in Europe/Brussels and writes it to `content_items`. The service sleeps until the next Monday at `RunHourUtc` (UTC), and skips weeks whose roundup already exists. An admin can also regenerate one roundup: the API deletes the existing item and queues a run for that item's week, bypassing the "already exists" check. See [content-processing.md](content-processing.md) for the pipeline.
 
 ## Content Fixer
 
-Applies bulk cleanup (tags, authors, markdown) to existing content. It has no schedule and no enable gate, and runs only when an admin triggers it. A triggered run records a job and proposes its changes as content reviews, which an admin approves or rejects before they are applied. The content cache is only cleared when a run applied fixes directly. See [content-processing.md](content-processing.md) and [admin.md](admin.md#content-reviews). Content cleanup has no row in `background_job_settings`; startup migrations remove the unused setting from existing databases without affecting manual runs or job history.
+Applies bulk cleanup (tags, authors, markdown) to existing content. It has no schedule and no enable gate, and runs only when an admin triggers it. A triggered run records a job and proposes its changes as content reviews, which an admin approves or rejects before they are applied. The content cache is cleared when a run found something to fix. See [content-processing.md](content-processing.md) and [admin.md](admin.md#content-reviews). Content cleanup has no row in `background_job_settings`; startup migrations remove the unused setting from existing databases without affecting manual runs or job history.
+
+## Timeline Backfill
+
+Scans stored articles for timeline events. It has no schedule and no enable gate, and runs only when an admin triggers it. See [content-processing.md](content-processing.md#timeline-backfill).
 
 ## Newsletter
 
@@ -61,7 +67,7 @@ Disabled services stay alive and still react to manual triggers.
 Admins start runs from the dashboard or the `/api/admin/*` endpoints (see [admin.md](admin.md#background-jobs)). Triggers return immediately with `202 Accepted` and the work happens on the service's own loop.
 
 - Each service runs one job at a time. The newsletter service queues every manual trigger in arrival order, preserving each request's run kind, recipient and sections, including triggers received during an active send. Other services queue at most one follow-up run.
-- Cancel stops the currently running content processing, roundup generation or content fixer run. The job is recorded as `aborted`. The newsletter service has no cancel.
+- Cancel stops the currently running content processing, roundup generation, content fixer or timeline backfill run. The job is recorded as `aborted`. The newsletter service has no cancel.
 - Jobs are stored in `content_processing_jobs` with a type (`content-processing`, `roundup-generation`, `content-cleanup`, `ad-hoc-processing`, `timeline-backfill`), a trigger (`scheduled` or `manual`), a status (`running`, `completed`, `failed`, `aborted`), counters and a log shown on the dashboard.
 - Newsletter manual triggers also exist (weekly or daily run, and test sends) and are recorded in the send log instead.
 
@@ -71,12 +77,13 @@ Each service's loop catches everything except cancellation, logs it and carries 
 
 ## Web Cache Refresh Services
 
-The Web app caches data from the API in memory and refreshes it periodically, so navigation and the hero banner pick up API changes without a restart:
+The Web app caches data from the API in memory and refreshes it periodically, so navigation, the hero banner and feature toggles pick up API changes without a restart:
 
-- `SectionCacheRefreshService` loads the sections at startup and refreshes them every 5 minutes. The Web readiness check depends on this first load, so Container Apps does not route traffic to an instance until it succeeds.
+- `SectionCacheRefreshService` loads the sections at startup and refreshes them every 5 minutes. The Web `/health` check stays unhealthy until the first load succeeds (see [health-checks.md](health-checks.md)).
 - `HeroBannerCacheRefreshService` refreshes the hero banner data every 5 minutes. The first load happens in `Program.cs` at startup, and a failed load is retried on the next tick.
+- `FeatureToggleCacheRefreshService` loads the feature toggles at startup and refreshes them every 30 seconds (see [feature-toggles.md](feature-toggles.md)).
 
-Both log a warning and keep the previous data when the API is unreachable. Admins can force an immediate refresh from `/admin/settings`.
+All three log a warning and keep the previous data when the API is unreachable. Admins can force an immediate refresh of the section and hero banner caches from `/admin/settings`.
 
 ## Related Documentation
 

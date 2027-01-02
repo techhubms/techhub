@@ -22,7 +22,11 @@ public sealed class RejectedRequestLoggingTests : IClassFixture<TechHubIntegrati
         factory.Services.GetRequiredService<ILoggerFactory>().AddProvider(_logs);
     }
 
-    public void Dispose() => _logs.Dispose();
+    public void Dispose()
+    {
+        _client.Dispose();
+        _logs.Dispose();
+    }
 
     [Fact]
     public async Task HandlerReturnedBadRequest_LogsWarningWithMethodPathAndReason()

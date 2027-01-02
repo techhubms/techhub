@@ -9,8 +9,8 @@ Shared test infrastructure for all test projects.
 | **Unit Tests** | Test builders (`A.ContentItem`, etc.) | None |
 | **Integration Tests** | `TestCollections/` folder | PostgreSQL (Testcontainers) |
 | **Infrastructure Tests** | `TestCollections/` folder | PostgreSQL (Testcontainers) |
-| **E2E Tests (Playwright)** | Real data from local/deployed database | PostgreSQL (local or staging) |
-| **Performance Tests** | Real data (~4000+ items) | PostgreSQL (local, skipped if unavailable) |
+| **E2E Tests (Playwright)** | Real data from local/deployed database | PostgreSQL (local or deployed) |
+| **Performance Tests** | Real data (~4000+ items) | PostgreSQL (local, fail if unavailable) |
 
 ## Test Builders (`A` Pattern)
 
@@ -30,7 +30,7 @@ var empty = A.SectionCache.Empty();                           // Not-ready cache
 
 ## Shared Utilities
 
-- `TestCollectionsSeeder` — seeds a database from the `TestCollections/` folder using production sync logic
+- `TestCollectionsSeeder` — seeds a database from the `TestCollections/` folder using the test-only `ContentSyncService`
 - `TestDataConstants` — expected counts for test data (used by Api.Tests + Infrastructure.Tests)
 - `ConfigurationHelper` — loads `appsettings.json` into `AppSettings` for tests that need real config
 
