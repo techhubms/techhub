@@ -338,7 +338,9 @@ Both deployment scripts can be run locally, making it easy to test without trigg
 
 When deploying to a completely new Azure subscription for the first time:
 
-1. **Run the CD pipeline**
+1. **Deploy Phase 1 locally** using `./scripts/Deploy-Infrastructure.ps1 -Mode deploy`. Set the first-deploy secrets described under [Local Deployment](#local-deployment-powershell). This creates the Web managed identity.
+2. **Configure Web identity federation** as an operator with Graph permissions: run `./scripts/Manage-EntraId.ps1 -Environment production`, verify the federation issuer, audience and subject, and set the GitHub repository variable `TECHHUB_WEB_FEDERATED_PRINCIPAL_ID` to the Web identity's principal ID. See [Signing in without a client secret](admin-authentication.md#signing-in-without-a-client-secret).
+3. **Run the CD pipeline**
    - Go to GitHub Actions → "CD Pipeline"
    - Click "Run workflow" on `main`
    - All CI checks run, images are built, and production infrastructure (`rg-techhub-prod`) and applications are deployed without waiting for approval
