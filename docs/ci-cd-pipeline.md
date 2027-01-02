@@ -34,12 +34,14 @@ from `main` through the CD workflow.
 
 **Triggers**:
 
-- Push to `main` branch (CI + production deployment)
+- Push to `main` branch, except changes limited to `docs/**`, `README.md`, and `**/AGENTS.md` (CI + production deployment)
 - Manual dispatch (CI + production deployment). On any branch other than `main` only the CI jobs run: images are not built or pushed, and nothing is deployed.
 
 Runs all quality checks and, when they pass, builds images and deploys to production. There is no staging deployment job.
 
-**CI Jobs** (run in parallel): in `ci.yml` they run only on `pull_request` events (not on manual dispatch). In `cd.yml` they run on every push to `main` and on manual dispatch.
+Documentation-only pull requests still run the PR quality gate. Markdown files outside these paths, including application prompts, continue to trigger CD.
+
+**CI Jobs** (run in parallel): in `ci.yml` they run only on `pull_request` events (not on manual dispatch). In `cd.yml` they run on matching pushes to `main` and on manual dispatch.
 
 1. **Build** - Builds the entire .NET solution
 2. **Unit Tests** - Runs all unit tests
@@ -58,7 +60,7 @@ Runs all quality checks and, when they pass, builds images and deploys to produc
 - No linting errors
 - Build succeeds with zero warnings (`TreatWarningsAsErrors` enabled)
 - Security scan passes (Trivy fails the build on CRITICAL or HIGH vulnerabilities)
-- CodeQL analysis completes successfully (code scanning runs on every push/PR)
+- CodeQL analysis completes successfully (code scanning runs on matching pushes and PRs)
 
 **Supply Chain Security**:
 
@@ -69,11 +71,23 @@ Jobs run in parallel for faster feedback (~5-10 minutes total).
 
 **Concurrency Strategy**:
 
-- **No workflow-level concurrency group** — each push starts its own CI run immediately, so new commits are never blocked by older runs waiting for environment approval
+- **No workflow-level concurrency group** — each matching push starts its own CI run immediately, so new commits are never blocked by older runs waiting for environment approval
 - **Deployment jobs use per-environment concurrency** (`deploy-production`) to prevent conflicting deploys to the same environment; a running deploy is never cancelled, so infrastructure/Bicep deployments always run to completion
 - **Production E2E runs as the final steps of the `deploy-production` job**, so the same concurrency group covers deploy and E2E. A newer run's deploy starts only after the older run's deploy and E2E have finished; E2E never tests a site that a newer deploy is restarting, and nothing in the production pipeline is ever cancelled while running
 - **GitHub keeps one pending job per concurrency group** — when several runs queue up, only the newest pending deploy survives and older pending ones are cancelled before they start (the newest commit contains them)
 - CI jobs are stateless and safe to run in parallel across commits
+
+### Documentation Updater
+
+The [Documentation Updater](../.github/workflows/doc-updater.md) reviews the last 7 days of changes weekly or on manual dispatch. It proposes changes only to `docs/**` and the root `README.md`. A person reviews and merges the resulting `[docs]` pull request. The generated maintenance workflow closes unmerged proposals after 7 days.
+
+`COPILOT_GITHUB_TOKEN` uses its owner's active Copilot seat for inference. The seat's policies and permitted models must allow the workflow. `GH_AW_CI_TRIGGER_TOKEN` is a separate repository-scoped token with Contents read and write permission; it pushes an empty commit so the required PR checks start. GitHub Actions must be allowed to create pull requests. Inference uses Copilot credits, and Actions compute is billed separately.
+
+After changing the source workflow, regenerate the lock and maintenance workflows with gh-aw v1.4.8, keeping the action bundle SHA-pinned:
+
+```powershell
+gh aw compile --action-mode action --action-tag 77d9990c6365a3aec005be071518ac236abafce5
+```
 
 ### Wildcard Certificate Renewal
 
@@ -292,7 +306,7 @@ Create this environment in GitHub:
 
 - **Name**: `production`
 - **Deployment branches**: `main` only
-- **Protection rules**: None (every merge to `main` deploys automatically)
+- **Protection rules**: None (matching merges to `main` deploy automatically)
 
 The `main`-only branch rule protects the environment secrets and OIDC credentials: without it, a
 workflow pushed to any branch could declare `environment: production` and receive the production
