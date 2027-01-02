@@ -81,6 +81,8 @@ Jobs run in parallel for faster feedback (~5-10 minutes total).
 
 The [Documentation Updater](../.github/workflows/doc-updater.md) reviews the last 7 days of changes weekly or on manual dispatch. It proposes changes only to `docs/**` and the root `README.md`. A person reviews and merges the resulting `[docs]` pull request. The generated maintenance workflow closes unmerged proposals after 7 days.
 
+Replaying an earlier run's output is disabled in [aw.json](../.github/workflows/aw.json): it would skip the file restrictions, the expiry and the PR checks. The `safe_outputs` choice is still listed, but does nothing. Run the updater again instead.
+
 `COPILOT_GITHUB_TOKEN` uses its owner's active Copilot seat for inference. The seat's policies and permitted models must allow the workflow. `GH_AW_CI_TRIGGER_TOKEN` is a separate repository-scoped token with Contents read and write permission; it pushes an empty commit so the required PR checks start. GitHub Actions must be allowed to create pull requests. Inference uses Copilot credits, and Actions compute is billed separately.
 
 After changing the source workflow, regenerate the lock and maintenance workflows with gh-aw v1.4.8. The compiler pins the actions to the tag's commit SHA. Pass the release tag, not a SHA: the maintenance workflow also uses this value as the CLI version to install.
