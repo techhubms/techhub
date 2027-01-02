@@ -1,4 +1,4 @@
-namespace TechHub.Core.Configuration;
+namespace TechHub.TestUtilities;
 
 /// <summary>
 /// Configuration options for content synchronization from markdown files.

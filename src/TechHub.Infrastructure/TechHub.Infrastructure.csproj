@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="TechHub.Infrastructure.Tests" />
+    <InternalsVisibleTo Include="TechHub.TestUtilities" />
   </ItemGroup>
 
   <ItemGroup>

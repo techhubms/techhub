@@ -92,49 +92,14 @@ Apply Step 3 decisions. If there was nothing to improve immediately go to step 5
 **Script**: [find-dead-code.ps1](scripts/find-dead-code.ps1)  
 **Template**: [dead-code-report-template.md](templates/dead-code-report-template.md)
 
-- Script finds unused members, commented code, unused CSS
+- Script finds empty classes and interfaces, commented code and unused CSS
 - Analyze findings, identify false positives
 - Present summary in chat with your recommendations using template
 - Wait for user approval
 
-**Tech Hub Architecture Patterns** (script auto-filters these):
+**Unused code the script does not check**: unused usings (`IDE0005`), private members (`IDE0051`, `IDE0052`) and parameters (`IDE0060`) are warnings in `.editorconfig`, so the build in Step 1 already fails on them. `src/TechHub.Api/Endpoints/*.cs` suppresses unused parameter warnings (intentional injected dependencies).
 
-1. **Minimal API Endpoint Handlers** (`src/TechHub.Api/Endpoints/*.cs`):
-   - Methods registered via `MapGet()`, `MapPost()`, etc. appear "unused"
-   - Static analysis can't detect delegate method group references
-   - **Script behavior**: Automatically skips these files
-
-2. **Blazor Event Handlers** (`*.razor.cs`):
-   - Methods bound via `@onclick`, `@onchange`, etc. appear "unused"
-   - Static analysis can't detect Blazor event binding expressions
-   - **Script behavior**: Automatically skips these files
-
-3. **Unused Parameters** (common in these scenarios):
-   - **Minimal API handlers**: Injected dependencies for future use
-   - **Middleware constructors**: Standard ASP.NET Core parameters (next, logger, environment)
-   - **ContentFixer utility**: Placeholder parameters for planned features
-   - **Script behavior**: Automatically skips Endpoints/, Middleware, ContentFixer files
-
-4. **Build Artifacts**:
-   - Compiler-generated code in `bin/`, `obj/`, `.tmp/` directories
-   - **Script behavior**: Excluded via `Get-SourceFiles` helper function
-
-**If you see false positives**, these patterns explain why. Verify the file location matches one of the above before reporting as dead code.
-
-**Roslyn Analyzer Configuration**:
-
-The project uses **built-in .NET analyzers** for build-time dead code detection configured in `.editorconfig`:
-
-- `IDE0051`: Unused private member detection
-- `IDE0052`: Unread private member detection  
-- `IDE0060`: Remove unused parameter
-- **File-Specific Suppressions**: `src/TechHub.Api/Endpoints/*.cs` suppresses unused parameter warnings (intentional injected dependencies)
-
-**Analysis Settings**: Configured in `Directory.Build.props`:
-
-- `AnalysisLevel`: latest-all
-- `AnalysisMode`: All  
-- Documentation generation enabled for comprehensive IntelliSense
+Unused public types and members are not detected by either; search for their references when in doubt.
 
 ---
 
@@ -160,13 +125,12 @@ The project uses **built-in .NET analyzers** for build-time dead code detection 
 
 This performs quality checks:
 
-- **Expected Files**: Verifies presence of key documentation files
-- **Broken Links**: Detects broken internal markdown links
+- **Broken Links**: Detects broken links and heading anchors in every documentation file (site content, test fixtures and report templates are left out)
 - **Missing AGENTS.md**: Checks if code directories lack AGENTS.md files
 
 #### Step 6b: Analyze Documentation
 
-**No script** - YOU analyze using verification results.
+**No script** - YOU analyze using verification results. The script only proves that link targets exist, so also check that what the documentation says still matches the code.
 
 Use the verification results to:
 

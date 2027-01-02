@@ -262,8 +262,6 @@ The site header (`Header`) is rendered by `MainLayout`, so pages never include i
 | `MobileSidebarToolbar` | Wraps the panels; button bar on mobile, invisible on desktop | `ChildContent` |
 | `MobileSidebarPanel` | One toggleable panel inside the toolbar | `Label`, `Icon`, `HasActiveFilter` |
 
-`SidebarRssLinks` and `MobileSidebarCollapse` exist in the codebase but no page uses them today.
-
 ### Sidebar Component Semantic HTML
 
 Each component chooses its own semantic wrapper:
