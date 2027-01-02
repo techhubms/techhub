@@ -61,15 +61,17 @@ foreach ($package in $PackageName) {
     $tagged = @($versions |
         Where-Object { @($_.metadata.container.tags).Count -gt 0 } |
         Sort-Object { ([datetime]$_.created_at).ToUniversalTime() } -Descending)
-    $keptImages = @($tagged | Select-Object -First $KeepCount) +
-        @($tagged | Where-Object { ([datetime]$_.created_at).ToUniversalTime() -ge $cutoff })
+    # Recent untagged versions are read too: they can reuse manifests older than the cutoff.
+    $keptVersions = @($tagged | Select-Object -First $KeepCount) +
+        @($versions | Where-Object { ([datetime]$_.created_at).ToUniversalTime() -ge $cutoff })
 
     # A version's name is its manifest digest.
     $keptDigests = [System.Collections.Generic.HashSet[string]]::new()
-    foreach ($image in $keptImages) {
-        if (-not $keptDigests.Add($image.name)) { continue }
-        $raw = docker buildx imagetools inspect --raw "ghcr.io/$Organization/$($package)@$($image.name)"
-        if ($LASTEXITCODE -ne 0) { throw "Could not read image $($image.name) of $package, so nothing was deleted from it." }
+    # A script block, because `ForEach-Object name` is skipped under -WhatIf.
+    foreach ($digest in @($keptVersions | ForEach-Object { $_.name } | Sort-Object -Unique)) {
+        [void]$keptDigests.Add($digest)
+        $raw = docker buildx imagetools inspect --raw "ghcr.io/$Organization/$($package)@$digest"
+        if ($LASTEXITCODE -ne 0) { throw "Could not read image $digest of $package, so nothing was deleted from it." }
         $manifest = ($raw -join "`n") | ConvertFrom-Json
         if ($manifest.PSObject.Properties['manifests']) {
             foreach ($child in $manifest.manifests) { [void]$keptDigests.Add($child.digest) }

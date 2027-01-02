@@ -16,7 +16,7 @@ Describe 'Remove-OldContainerImages' {
         function Add-Manifest {
             param($Fake, [string]$Name, [string[]]$Children)
             $manifest = @{ manifests = @($Children | ForEach-Object { @{ digest = $_ } }) } | ConvertTo-Json -Depth 5
-            Add-CliRule $Fake -Command 'docker' -Match "@$($Name)$" -Output $manifest
+            Add-CliRule $Fake -Command 'docker' -Match "@$($Name)$" -Output $manifest -First
         }
 
         function Get-DeletedIds {
@@ -30,6 +30,20 @@ Describe 'Remove-OldContainerImages' {
         Mock gh { Invoke-CliFake -Fake $cli -Command 'gh' -Arguments $args }
         Mock docker { Invoke-CliFake -Fake $cli -Command 'docker' -Arguments $args }
         Mock Start-Sleep { }
+        Add-CliRule $cli -Command 'docker' -Match 'inspect' -Output '{}'
+    }
+
+    It 'Keeps old manifests that a recent untagged list still points to' {
+        Add-CliRule $cli -Command 'gh' -Match '--paginate' -Output @(
+            New-Version 1 'sha256:untagged-list' 1
+            New-Version 2 'sha256:reused' 100
+            New-Version 3 'sha256:orphan' 100
+        )
+        Add-Manifest $cli 'sha256:untagged-list' @('sha256:reused')
+
+        Invoke-ScriptUnderTest $scriptPath @{ PackageName = 'app' } | Out-Null
+
+        Get-DeletedIds $cli | Should -Be @(3)
     }
 
     It 'Deletes old images and orphaned manifests but keeps what the newest images consist of' {
@@ -71,7 +85,7 @@ Describe 'Remove-OldContainerImages' {
             New-Version 1 'sha256:new' 50 @('t2')
             New-Version 2 'sha256:old' 100 @('t1')
         )
-        Add-CliRule $cli -Command 'docker' -Match 'inspect' -ExitCode 1
+        Add-CliRule $cli -Command 'docker' -Match 'inspect' -ExitCode 1 -First
 
         $result = Invoke-ScriptUnderTest $scriptPath @{ PackageName = 'app'; KeepCount = 1 }
 
@@ -79,7 +93,7 @@ Describe 'Remove-OldContainerImages' {
         Get-DeletedIds $cli | Should -BeNullOrEmpty
     }
 
-    It 'Deletes nothing with -WhatIf' {
+    It 'Still reads the kept images with -WhatIf, and deletes nothing' {
         Add-CliRule $cli -Command 'gh' -Match '--paginate' -Output @(
             New-Version 1 'sha256:new' 50 @('t2')
             New-Version 2 'sha256:old' 100 @('t1')
@@ -88,6 +102,7 @@ Describe 'Remove-OldContainerImages' {
 
         Invoke-ScriptUnderTest $scriptPath @{ PackageName = 'app'; KeepCount = 1; WhatIf = $true } | Out-Null
 
+        @(Get-CliCalls $cli 'inspect .*@sha256:new$') | Should -HaveCount 1
         Get-DeletedIds $cli | Should -BeNullOrEmpty
     }
 
