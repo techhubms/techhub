@@ -4,12 +4,14 @@ const MODULE_PATH = '../../src/TechHub.Web/wwwroot/js/mobile-nav.js';
 
 describe('mobile-nav.js', () => {
     let originalScrollY;
+    let registrations;
 
     beforeEach(() => {
         document.body.style.position = '';
         document.body.style.top = '';
         document.body.style.width = '';
         delete window.mobileNav;
+        registrations = [];
 
         originalScrollY = 0;
         Object.defineProperty(window, 'scrollY', {
@@ -28,6 +30,7 @@ describe('mobile-nav.js', () => {
     });
 
     afterEach(() => {
+        registrations.forEach(id => window.mobileNav.unregisterEscapeHandler(id));
         vi.restoreAllMocks();
     });
 
@@ -104,7 +107,7 @@ describe('mobile-nav.js', () => {
                 invokeMethodAsync: vi.fn().mockResolvedValue(undefined),
             };
 
-            window.mobileNav.registerEscapeHandler(dotNetHelper);
+            registrations.push(window.mobileNav.registerEscapeHandler(dotNetHelper));
 
             const event = new KeyboardEvent('keydown', { key: 'Escape' });
             document.dispatchEvent(event);
@@ -119,7 +122,7 @@ describe('mobile-nav.js', () => {
                 invokeMethodAsync: vi.fn().mockResolvedValue(undefined),
             };
 
-            window.mobileNav.registerEscapeHandler(dotNetHelper);
+            registrations.push(window.mobileNav.registerEscapeHandler(dotNetHelper));
 
             const event = new KeyboardEvent('keydown', { key: 'Enter' });
             document.dispatchEvent(event);
@@ -127,17 +130,23 @@ describe('mobile-nav.js', () => {
             expect(dotNetHelper.invokeMethodAsync).not.toHaveBeenCalled();
         });
 
-        it('should store handler reference for cleanup', async () => {
+        it('should remove only the specified handler on cleanup', async () => {
             await import(MODULE_PATH);
 
-            const dotNetHelper = {
+            const first = {
+                invokeMethodAsync: vi.fn().mockResolvedValue(undefined),
+            };
+            const second = {
                 invokeMethodAsync: vi.fn().mockResolvedValue(undefined),
             };
 
-            window.mobileNav.registerEscapeHandler(dotNetHelper);
+            const firstId = window.mobileNav.registerEscapeHandler(first);
+            registrations.push(window.mobileNav.registerEscapeHandler(second));
+            window.mobileNav.unregisterEscapeHandler(firstId);
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
 
-            expect(window.mobileNav._escapeHandler).toBeDefined();
-            expect(typeof window.mobileNav._escapeHandler).toBe('function');
+            expect(first.invokeMethodAsync).not.toHaveBeenCalled();
+            expect(second.invokeMethodAsync).toHaveBeenCalledOnce();
         });
     });
 });

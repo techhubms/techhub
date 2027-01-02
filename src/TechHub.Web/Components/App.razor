@@ -117,6 +117,7 @@
 <body>
     <Routes @rendermode="InteractiveServer" />
     <ReconnectModal />
+    <script src="@Assets["js/mobile-nav.js"]"></script>
     <script src="@Assets["_framework/blazor.web.js"]"></script>
 
     @if (!isDevelopment && !string.IsNullOrEmpty(gaMeasurementId))
@@ -190,10 +191,6 @@
     <!-- Scroll Manager - Navigation, scroll position, TOC scroll spy, navigation buttons -->
     <!-- Uses @Assets for fingerprinted URL (cache busting). See Configuration/JsFiles.cs -->
     <script type="module" src="@Assets["js/scroll-manager.js"]"></script>
-
-    <!-- Mobile Navigation - Scroll lock and keyboard handling for hamburger menu -->
-    <!-- Uses @Assets for fingerprinted URL (cache busting). See Configuration/JsFiles.cs -->
-    <script src="@Assets["js/mobile-nav.js"]" defer></script>
 
     <!-- Sidebar Toggle - Desktop sidebar collapse/expand with cookie persistence -->
     <!-- Uses @Assets for fingerprinted URL (cache busting). See Configuration/JsFiles.cs -->

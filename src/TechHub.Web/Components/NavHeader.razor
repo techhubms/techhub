@@ -5,7 +5,7 @@
 @inject IJSRuntime JSRuntime
 @inject BrandingService Branding
 @inject IFeatureGate FeatureGate
-@implements IDisposable
+@implements IAsyncDisposable
 
 <nav class="main-nav" aria-label="Primary navigation">
     <div class="main-nav-content">
@@ -89,6 +89,9 @@
 @code {
     private bool menuOpen;
     private bool _isAdmin;
+    private bool _disposed;
+    private DotNetObjectReference<NavHeader>? _dotNetReference;
+    private Task<int>? _escapeRegistration;
     private readonly HashSet<string> expandedSections = new(StringComparer.OrdinalIgnoreCase);
 
     protected override void OnInitialized()
@@ -99,6 +102,16 @@
     protected override async Task OnInitializedAsync()
     {
         _isAdmin = await FeatureGate.IsAdminAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _dotNetReference = DotNetObjectReference.Create(this);
+            _escapeRegistration = JSRuntime.InvokeAsync<int>("mobileNav.registerEscapeHandler", _dotNetReference).AsTask();
+            await _escapeRegistration;
+        }
     }
 
     private async void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
@@ -129,7 +142,7 @@
     [JSInvokable]
     public async Task CloseMenuFromJs()
     {
-        if (menuOpen)
+        if (menuOpen && !_disposed)
         {
             menuOpen = false;
             expandedSections.Clear();
@@ -195,8 +208,30 @@
             || string.Equals(currentSection, "newsletter", StringComparison.OrdinalIgnoreCase);
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
         Navigation.LocationChanged -= OnLocationChanged;
+        try
+        {
+            if (_escapeRegistration is not null)
+            {
+                var registrationId = await _escapeRegistration;
+                await JSRuntime.InvokeVoidAsync("mobileNav.unregisterEscapeHandler", registrationId);
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // Circuit already disconnected, safe to ignore
+        }
+        finally
+        {
+            _dotNetReference?.Dispose();
+        }
     }
 }

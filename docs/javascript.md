@@ -17,7 +17,7 @@ JavaScript is ONLY for:
 | Loading Type | Use When | Example | How |
 |--------------|----------|---------|-----|
 | **Static (module)** | Every page, needs ES module scope | `scroll-manager.js`, `page-scripts.js` | `<script type="module" src="@Assets[...]">` |
-| **Static (plain)** | Every page, no module features needed | `mobile-nav.js`, `sidebar-toggle.js`, `hero-banner.js`, `content-links.js` | `<script src="@Assets[...]" defer>` |
+| **Static (plain)** | Every page, no module features needed | `mobile-nav.js`, `sidebar-toggle.js`, `hero-banner.js`, `content-links.js` | `<script src="@Assets[...]" defer>`, or without `defer` when needed before Blazor starts |
 | **Dynamic ES Module** | Only some pages need it | `custom-pages.js`, `date-range-slider.js` | `import('./js/file.js')` via ImportMap |
 | **Component module** | Script belongs to a single component | `ReconnectModal.razor.js` | `<script type="module" src="@Assets[...]">` inside the component |
 | **External CDN** | Third-party library | Highlight.js, Mermaid | Dynamic `loadScript()` with fallback URLs and retries |
@@ -35,7 +35,7 @@ Use `@Assets["js/file.js"]`:
 <script type="module" src="@Assets["js/scroll-manager.js"]"></script>
 
 <!-- ✅ CORRECT - Fingerprinted URL, deferred plain script -->
-<script src="@Assets["js/mobile-nav.js"]" defer></script>
+<script src="@Assets["js/sidebar-toggle.js"]" defer></script>
 
 <!-- ❌ WRONG - Raw path (will NOT cache bust on updates) -->
 <script src="js/scroll-manager.js" defer></script>
@@ -68,7 +68,7 @@ Files in `wwwroot/js/`:
 |------|---------|---------|--------|
 | `scroll-manager.js` | Navigation buttons (back-to-top / back-to-previous), navigation spinner, keyboard nav detection, scroll position save/restore, TOC scroll spy | Static (`type="module"`) | ES Module |
 | `sidebar-toggle.js` | Desktop sidebar collapse/expand with cookie persistence | Static (`defer`) | Script |
-| `mobile-nav.js` | Mobile menu scroll lock and Escape key handler | Static (`defer`) | Script |
+| `mobile-nav.js` | Mobile menu scroll lock and Escape key handler | Static (before Blazor starts) | Script |
 | `hero-banner.js` | Hero banner collapse/expand with cookie persistence | Static (`defer`) | IIFE |
 | `content-links.js` | Opens links to content in a new tab on a desktop (mouse or trackpad), see [Content Links](#content-links) | Static (`defer`) | IIFE |
 | `text-filter.js` | Filter fields that hide the items that do not contain the typed text, see [Text Filter](#text-filter) | Static (`defer`) | IIFE |
@@ -126,7 +126,7 @@ Scripts expose a small set of globals for Blazor JS interop and tests.
 | `TechHub.contentLinks` (`opensInNewTab`) | `content-links.js` | Whether content links open in a new tab on this device (a mouse or trackpad) |
 | `TechHub.textFilter` (`apply`) | `text-filter.js` | Applies the text of a filter field to its items again |
 | `TechHub.scrollToTopAndClearHash` | `scroll-manager.js` | Scroll to top and remove the URL hash |
-| `mobileNav` (`lockScroll`, `unlockScroll`, `registerEscapeHandler`) | `mobile-nav.js` | Mobile menu scroll lock, called by `NavHeader` |
+| `mobileNav` (`lockScroll`, `unlockScroll`, `registerEscapeHandler`, `unregisterEscapeHandler`) | `mobile-nav.js` | Mobile menu scroll lock and Escape handler, called and cleaned up by `NavHeader` |
 | `__restoreScrollPosition`, `__savedScrollPositions` | `scroll-manager.js` | Scroll restoration entry point and saved positions (exposed for tests) |
 | `__onScriptsReadySignal` | `scroll-manager.js` | Hook that `markScriptsReady` calls on every ready signal (records the signal, hides the navigation spinner) |
 | `__scriptsReady`, `__mermaidReady`, `__dateRangeSliderReady` | `page-scripts.js`, `date-range-slider.js` | Readiness flags checked by `markScriptsReady` |

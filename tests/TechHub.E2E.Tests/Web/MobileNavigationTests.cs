@@ -155,6 +155,26 @@ public class MobileNavigationTests : PlaywrightTestBase
     }
 
     [Fact]
+    public async Task MobileMenu_Escape_ClosesMenuAndRestoresScroll()
+    {
+        // Arrange
+        await Page.GotoRelativeAsync("/");
+        var hamburger = Page.Locator(".hamburger-btn");
+        var mobileMenuOpen = Page.Locator(".mobile-menu.open");
+        await hamburger.ClickAndExpectAsync(async () =>
+            await Assertions.Expect(mobileMenuOpen).ToBeVisibleAsync());
+
+        // Act
+        await Page.Keyboard.PressAsync("Escape");
+
+        // Assert
+        await Assertions.Expect(mobileMenuOpen).ToHaveCountAsync(0);
+        await Assertions.Expect(hamburger).ToHaveAttributeAsync("aria-expanded", "false");
+        await Assertions.Expect(Page.Locator(".mobile-menu-overlay")).ToHaveCountAsync(0);
+        await Page.WaitForConditionAsync("() => document.body.style.position === ''");
+    }
+
+    [Fact]
     public async Task MobileMenu_SubItemClick_NavigatesAndClosesMenu()
     {
         // Arrange

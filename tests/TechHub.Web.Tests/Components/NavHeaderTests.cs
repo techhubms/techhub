@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 using TechHub.Core.Models;
 using TechHub.Web.Components;
 using TechHub.Web.Services;
@@ -218,6 +219,30 @@ public class NavHeaderTests : BunitContext
         var mobileMenu = cut.Find(".mobile-menu");
         mobileMenu.ClassList.Should().NotContain("open");
         cut.FindAll(".mobile-menu-overlay").Count.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task NavHeader_EscapeHandler_ClosesMenuAndIsUnregisteredOnDisposal()
+    {
+        // Arrange
+        var cut = Render<NavHeader>();
+        var registration = JSInterop.Invocations.Single(i => i.Identifier == "mobileNav.registerEscapeHandler");
+        var reference = registration.Arguments[0].Should().BeOfType<DotNetObjectReference<NavHeader>>().Subject;
+        cut.Find(".hamburger-btn").Click();
+        cut.FindAll(".mobile-menu-section-header")[1].Click();
+
+        // Act
+        await cut.InvokeAsync(() => reference.Value.CloseMenuFromJs());
+
+        // Assert
+        cut.Find(".mobile-menu").ClassList.Should().NotContain("open");
+        cut.Find(".hamburger-btn").GetAttribute("aria-expanded").Should().Be("false");
+        cut.FindAll(".mobile-menu-overlay").Should().BeEmpty();
+        cut.FindAll(".mobile-menu-sub-items").Should().BeEmpty();
+        JSInterop.Invocations.Should().Contain(i => i.Identifier == "mobileNav.unlockScroll");
+
+        await cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
+        JSInterop.Invocations.Should().ContainSingle(i => i.Identifier == "mobileNav.unregisterEscapeHandler");
     }
 
     [Fact]
