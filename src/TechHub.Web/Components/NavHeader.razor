@@ -108,7 +108,7 @@
     {
         if (firstRender)
         {
-            _dotNetReference = DotNetObjectReference.Create(this);
+            _dotNetReference ??= DotNetObjectReference.Create(this);
             _escapeRegistration = JSRuntime.InvokeAsync<int>("mobileNav.registerEscapeHandler", _dotNetReference).AsTask();
             await _escapeRegistration;
         }
