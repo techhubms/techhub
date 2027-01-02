@@ -250,7 +250,7 @@ Hamburger menu at ≤ 1292px breakpoint (`NavHeader.razor.css`, `SubNav.razor.cs
 
 **Z-index stacking**: Nav header (1002) > Menu panel (1001) > Overlay (1000)
 
-**Sidebar on mobile**: `MobileSidebarToolbar` + `MobileSidebarPanel` — `display: contents` on desktop, a button bar with one toggleable panel at a time on mobile. Panels take `Label`, `Icon` and `HasActiveFilter`, and use Blazor `@onclick` (not `<details>/<summary>`).
+**Sidebar on mobile**: `MobileSidebarToolbar` + `MobileSidebarPanel` — `display: contents` on desktop, a button bar with one toggleable panel at a time on mobile. Panels take `Label`, `Icon` and `HasActiveFilter`. `MobileSidebarCollapse` (a single collapse wrapper, tested but not used by any page) is the older pattern; use the toolbar and panels. Both use Blazor `@onclick` (not `<details>/<summary>`).
 
 **Desktop sidebar collapse**: `SidebarToggle` (rendered at the top of every `<aside class="sidebar">`) calls `TechHub.sidebar.toggle()`. State lives in the `sidebar-collapsed` cookie; `App.razor` reads it during SSR and sets the `sidebar-collapsed` class on `<html>` (`HtmlClass`), so there is no flash. Layout is in `css/page-container.css`, hiding rules in `css/sidebar.css`.
 

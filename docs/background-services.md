@@ -34,7 +34,7 @@ Fetches due enabled RSS feeds, categorizes new items with AI and writes them to 
 
 ## Roundup Generator
 
-Generates the weekly roundup for every section for the previous Monday to Sunday week and writes it to `content_items`. The service sleeps until the next Monday at `RunHourUtc` (UTC), and skips weeks whose roundup already exists. An admin can also regenerate one roundup: the API deletes the existing item and queues a run for that item's week, bypassing the "already exists" check. See [content-processing.md](content-processing.md) for the pipeline.
+Generates the weekly roundup for every section for the previous Monday to Sunday week in Europe/Brussels and writes it to `content_items`. The service sleeps until the next Monday at `RunHourUtc` (UTC), and skips weeks whose roundup already exists. An admin can also regenerate one roundup: the API deletes the existing item and queues a run for that item's week, bypassing the "already exists" check. See [content-processing.md](content-processing.md) for the pipeline.
 
 ## Content Fixer
 
