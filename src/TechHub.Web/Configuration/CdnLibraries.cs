@@ -66,12 +66,12 @@ public static class CdnLibraries
         /// <summary>
         /// SRI hash for the core highlight.min.js library
         /// </summary>
-        public const string CoreIntegrity = "sha512-EBLzUfMbsAVRgD3Qg2xjsLfdPK12lIdOW/GNVeAhgOE1NG1tt7ZJlrCHVXrqiEi/5lrlazEB1vBh8FJpKl1hA==";
+        public const string CoreIntegrity = "sha512-EBLzUL8XLl+va/zAsmXwS7Z2B1F9HUHkZwyS/VKwh3S7T/U0nF4BaU29EP/ZSf6zgiIxYAnKLu6bJ8dqpmX5uw==";
 
         /// <summary>
         /// SRI hash for the github-dark.min.css theme
         /// </summary>
-        public const string ThemeIntegrity = "sha512-s53i9OTIfN+bRrefHgLw3SXGq91pHkuL7kFvM44KTkB4ZWAfSUnDqhv3HCpTNoLgqmRJso9z/WeMRNONRKABpA==";
+        public const string ThemeIntegrity = "sha512-rO+olRTkcf304DQBxSWxln8JXCzTHlKnIdnMUwYvQa9/Jd4cQaNkItIUj6Z4nvW1dqK0SKXLbn9h4KwZTNtAyw==";
 
         /// <summary>
         /// Theme CSS file name
