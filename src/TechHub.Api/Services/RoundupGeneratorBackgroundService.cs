@@ -15,9 +15,13 @@ namespace TechHub.Api.Services;
 /// </summary>
 public sealed class RoundupGeneratorBackgroundService : BackgroundService
 {
+    private static readonly TimeZoneInfo _roundupTimeZone = TimeZoneInfo.FindSystemTimeZoneById(
+        OperatingSystem.IsWindows() ? "Romance Standard Time" : "Europe/Brussels");
+
     private readonly IServiceProvider _serviceProvider;
     private readonly RoundupGeneratorOptions _options;
     private readonly StartupStateService _startupState;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<RoundupGeneratorBackgroundService> _logger;
 
     // Always holds a live (incomplete) TCS that the background loop awaits.
@@ -40,16 +44,19 @@ public sealed class RoundupGeneratorBackgroundService : BackgroundService
         IServiceProvider serviceProvider,
         IOptions<RoundupGeneratorOptions> options,
         StartupStateService startupState,
+        TimeProvider timeProvider,
         ILogger<RoundupGeneratorBackgroundService> logger)
     {
         ArgumentNullException.ThrowIfNull(serviceProvider);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(startupState);
+        ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(logger);
 
         _serviceProvider = serviceProvider;
         _options = options.Value;
         _startupState = startupState;
+        _timeProvider = timeProvider;
         _logger = logger;
     }
 
@@ -197,7 +204,7 @@ public sealed class RoundupGeneratorBackgroundService : BackgroundService
                 else
                 {
                     // Generate roundup for the previous week (Monday–Sunday).
-                    var today = DateOnly.FromDateTime(DateTime.UtcNow);
+                    var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(_timeProvider.GetUtcNow(), _roundupTimeZone).DateTime);
                     var daysSinceMonday = ((int)today.DayOfWeek - (int)DayOfWeek.Monday + 7) % 7;
                     var thisWeekMonday = today.AddDays(-daysSinceMonday);
 
