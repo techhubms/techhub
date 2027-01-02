@@ -136,6 +136,7 @@ public class GhcFeatureRepositoryTests : IClassFixture<DatabaseFixture<GhcFeatur
             await ProductLinkWriter.ReplaceItemLinksAsync(_fixture.Connection, transaction, "news", slug, Ct);
             transaction.Commit();
         }
+
         await AddTimelineEventAsync(product.Name, "Plan mode", "preview", new DateOnly(2026, 3, 10));
 
         var result = await _repository.GetFeaturesWithContentAsync(product.Name, Ct);
@@ -201,6 +202,7 @@ public class GhcFeatureRepositoryTests : IClassFixture<DatabaseFixture<GhcFeatur
             await ProductLinkWriter.ReplaceItemLinksAsync(_fixture.Connection, transaction, "news", slug, Ct);
             transaction.Commit();
         }
+
         await AddTimelineEventAsync(product.Name, "Smart Chat", "preview", new DateOnly(2026, 3, 10));
 
         var result = await _repository.GetFeaturesWithContentAsync(product.Name, Ct);
@@ -399,6 +401,7 @@ public class GhcFeatureRepositoryTests : IClassFixture<DatabaseFixture<GhcFeatur
             await ProductLinkWriter.ReplaceItemLinksAsync(_fixture.Connection, transaction, "news", slug, Ct);
             transaction.Commit();
         }
+
         await _timeline.ReplaceEventsAsync("news", first, [Event(product.Name, "Agent mode", "ga")], "source", 3, Ct);
 
         var result = await _repository.GetFeaturesWithContentAsync(product.Name, Ct);

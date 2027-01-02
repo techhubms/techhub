@@ -174,7 +174,7 @@ public class NewsletterManageTests : BunitContext
         var cut = Render<NewsletterManage>();
 
         // Act
-        cut.FindAll("button.btn").Single(b => b.TextContent.Contains("Save")).Click();
+        cut.FindAll("button.btn").Single(b => b.TextContent.Contains("Save", StringComparison.Ordinal)).Click();
 
         // Assert
         cut.Find(".subscribe-alert-error").TextContent.Should().Contain("Select at least one section");
@@ -195,7 +195,7 @@ public class NewsletterManageTests : BunitContext
         cut.FindAll(".subscribe-group")[1].QuerySelectorAll("input[type='checkbox']")[1].Change(true);
 
         // Act
-        cut.FindAll("button.btn").Single(b => b.TextContent.Contains("Save")).Click();
+        cut.FindAll("button.btn").Single(b => b.TextContent.Contains("Save", StringComparison.Ordinal)).Click();
 
         // Assert
         _api.Verify(
@@ -225,7 +225,7 @@ public class NewsletterManageTests : BunitContext
         var cut = Render<NewsletterManage>();
 
         // Act
-        cut.FindAll("button.btn").Single(b => b.TextContent.Contains("Save")).Click();
+        cut.FindAll("button.btn").Single(b => b.TextContent.Contains("Save", StringComparison.Ordinal)).Click();
 
         // Assert
         var alert = cut.Find(".subscribe-alert");

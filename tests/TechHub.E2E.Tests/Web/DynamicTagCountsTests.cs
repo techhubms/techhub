@@ -213,7 +213,7 @@ public class DynamicTagCountsTests : PlaywrightTestBase
             var match = System.Text.RegularExpressions.Regex.Match(text, @"\((\d+(?:,\d{3})*)\)");
             if (match.Success)
             {
-                var countStr = match.Groups[1].Value.Replace(",", "");
+                var countStr = match.Groups[1].Value.Replace(",", "", StringComparison.Ordinal);
                 if (int.TryParse(countStr, out var count))
                 {
                     return count >= 1000;
@@ -326,7 +326,7 @@ public class DynamicTagCountsTests : PlaywrightTestBase
             if (match.Success)
             {
                 var tagName = match.Groups[1].Value.Trim();
-                var countStr = match.Groups[2].Value.Replace(",", "");
+                var countStr = match.Groups[2].Value.Replace(",", "", StringComparison.Ordinal);
                 if (int.TryParse(countStr, out var count))
                 {
                     counts[tagName] = count;

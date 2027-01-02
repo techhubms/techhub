@@ -708,7 +708,7 @@ public class SidebarTagCloudTests : BunitContext
             var tagElements = cut.FindAll(".tag-cloud-item");
 
             // Security tag should be present
-            var securityTag = tagElements.FirstOrDefault(t => t.TextContent.Contains("Security"));
+            var securityTag = tagElements.FirstOrDefault(t => t.TextContent.Contains("Security", StringComparison.Ordinal));
             securityTag.Should().NotBeNull("selected tag with 0 count must be visible");
 
             // Should be selected
@@ -722,7 +722,7 @@ public class SidebarTagCloudTests : BunitContext
 
         // Act - Click to deselect the zero-count tag
         var securityButton = cut.FindAll(".tag-cloud-item")
-            .First(t => t.TextContent.Contains("Security"));
+            .First(t => t.TextContent.Contains("Security", StringComparison.Ordinal));
         securityButton.Click();
 
         // Assert - Tag should disappear after deselection and reload

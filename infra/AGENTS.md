@@ -51,11 +51,11 @@ application subnets; only API needs the Cognitive Services service endpoint.
 
 - `DOTNET_GCHeapHardLimit` (hex bytes, module parameter `gcHeapHardLimitHex`: API 600 MB, Web 800 MB) and `DOTNET_GCConserveMemory=5` cap and compact each .NET heap. When a site hits the cap it fails in that process instead of growing until the plan runs out of memory and its containers are killed (exit code 137/139). Raise the limits before moving to a smaller plan only if the logs show the cap being hit
 - The API connection string carries `Maximum Pool Size=15` (the Npgsql default is 100). The production server's `max_connections` is 859, but each connection is a backend process on a 2 GiB `Standard_B1ms`, and daily peaks of active connections reached 209 with the default pool, so the cap limits memory use and restart overlap (2 x 15). The `alert-<env>-postgres-connections` alert fires when the 15-minute average of active connections exceeds 40; normal use is about 11 (p99 about 21), so it only fires on spikes. Check the `active_connections` metric after changing the cap. Only the API connects to PostgreSQL
-- Each site's `AppServicePlatformLogs` go to the Log Analytics workspace through the `logAnalyticsWorkspaceId` module parameter (production only), because SCM/Kudu is locked down
+- Each site's `AppServicePlatformLogs` and `AppServiceConsoleLogs` go to the Log Analytics workspace through the `logAnalyticsWorkspaceId` module parameter (production only), because SCM/Kudu is locked down
 
 ### Parameters and compiled output
 
-- `parameters/` holds the production parameter files (`prod-infrastructure.bicepparam`, `prod-applications.bicepparam`). `readEnvironmentVariable()` is used for values that must not be committed (admin IPs, the PostgreSQL password) or that change per deploy (image tags)
+- `parameters/` holds the production parameter files (`prod-infrastructure.bicepparam`, `prod-applications.bicepparam`). `readEnvironmentVariable()` is used for values that must not be committed (admin IPs) or that change per deploy (image tags)
 - Compiled ARM templates (`infra/**/*.json`) are build output and gitignored. Edit the Bicep files only
 
 ## Secret Flow Pattern
@@ -82,7 +82,7 @@ Phase 2 (applications.bicep, standalone)
   App Service site uses managed identity to authenticate to ACS
 ```
 
-**Key insight**: With managed identity, no ACS key or connection string exists. The endpoint and sender address travel through Key Vault, not through Bicep outputs or parameters, so Phase 2 stays fully standalone (`Deploy-Applications.ps1` needs only an image tag). Authentication happens automatically via Entra ID.
+**Key insight**: With managed identity, no ACS key or connection string exists. The endpoint and sender address travel through Key Vault, not through Bicep outputs or parameters, so Phase 2 stays fully separate (`Deploy-Applications.ps1` needs only an image tag and `TECHHUB_WEB_FEDERATED_PRINCIPAL_ID`). Authentication happens automatically via Entra ID.
 
 ## Rules for Adding New Infrastructure
 
@@ -144,6 +144,8 @@ The pipeline detects whether `infra/` or `scripts/` changed since last successfu
 
 - **Infra changed** → `Deploy-Infrastructure.ps1` + `Deploy-Applications.ps1` (~10 min)
 - **Code only** → `Deploy-Application.ps1 -Tag <tag>` (~1 min)
+
+**Known issue** ([#689](https://github.com/techhubms/techhub/issues/689)): the detection never finds the previous deployment, so every run currently takes the "infra changed" path (see [docs/ci-cd-pipeline.md](../docs/ci-cd-pipeline.md#main-branch-deployment-jobs)).
 
 ### Local development (Phase 1 only)
 

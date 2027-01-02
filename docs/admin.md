@@ -86,7 +86,7 @@ The public `GET /api/vscode-updates` is capped at 100 items. The GitHub Copilot 
 
 | Endpoint | Purpose | Notes |
 |----------|---------|-------|
-| `POST /cache/invalidate` | Clear the API's entire in-memory cache | `200`. The settings page also refreshes the Web section and hero banner caches. |
+| `POST /cache/invalidate` | Clear the API's entire in-memory cache | `200`. The settings page also clears the Web author cache and refreshes the section and hero banner caches. |
 | `GET /statistics` | Content counts, database sizes and processing metrics | |
 | `GET /feature-toggles` is public; `PUT /feature-toggles/{featureKey}` | Set who can use a feature: `Disabled`, `Admins` or `Everyone` | `204`; `400` for an invalid key or mode; `404` for an unknown feature. See [feature-toggles.md](feature-toggles.md). |
 

@@ -25,7 +25,7 @@ public class ContentRepositoryTests : IClassFixture<DatabaseFixture<ContentRepos
 {
     private readonly DatabaseFixture<ContentRepositoryTests> _fixture;
     private readonly ContentRepository _repository;
-    private readonly IMemoryCache _cache;
+    private readonly MemoryCache _cache;
 
     protected IContentRepository Repository => _repository;
 
@@ -64,6 +64,7 @@ public class ContentRepositoryTests : IClassFixture<DatabaseFixture<ContentRepos
 
     public void Dispose()
     {
+        _cache.Dispose();
         GC.SuppressFinalize(this);
     }
 

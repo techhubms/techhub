@@ -49,7 +49,7 @@ public class SectionRoundupTests : PlaywrightTestBase
         for (int i = 0; i < cardCount; i++)
         {
             var href = await cards.Nth(i).Locator(".card-link").GetHrefAsync();
-            if (href?.StartsWith("/") == true)
+            if (href?.StartsWith('/', StringComparison.Ordinal) == true)
             {
                 firstCardHref = href;
                 break;
@@ -84,7 +84,7 @@ public class SectionRoundupTests : PlaywrightTestBase
         for (int i = 0; i < cardCount; i++)
         {
             var href = await cards.Nth(i).Locator(".card-link").GetHrefAsync();
-            if (href?.StartsWith("/") == true)
+            if (href?.StartsWith('/', StringComparison.Ordinal) == true)
             {
                 firstCardHref = href;
                 break;
@@ -167,7 +167,7 @@ public class SectionRoundupTests : PlaywrightTestBase
 
         var roundupUrls = doc.Descendants(ns + "loc")
             .Select(e => e.Value)
-            .Where(url => url.Contains("/roundups/"))
+            .Where(url => url.Contains("/roundups/", StringComparison.Ordinal))
             .ToList();
 
         // Assert — every roundup URL in sitemap must match either /all/roundups/{slug}

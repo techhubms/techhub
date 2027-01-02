@@ -244,7 +244,7 @@ public class SeoMetaTagsTests : PlaywrightTestBase
     /// Uses E2ETimeout because this wait must survive SSR + database query + Blazor
     /// hydration on slow CI runners, which can take up to 20s per the BlazorHelpers docs.
     /// </summary>
-    private Task WaitForSeoMetaTagsAsync(string expectedPath) =>
+    private Task<IJSHandle> WaitForSeoMetaTagsAsync(string expectedPath) =>
         Page.WaitForConditionAsync(
             @"(path) => {
                 const h = document.head;

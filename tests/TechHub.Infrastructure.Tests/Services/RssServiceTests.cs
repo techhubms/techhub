@@ -97,8 +97,8 @@ public class RssServiceTests
         var channel = await _rssService.GenerateSectionFeedAsync(section, items, TestContext.Current.CancellationToken);
 
         // Assert
-        channel.Items.First().Title.Should().Be("Test Article 1"); // Newer date
-        channel.Items.Last().Title.Should().Be("Test Article 2"); // Older date
+        channel.Items[0].Title.Should().Be("Test Article 1"); // Newer date
+        channel.Items[^1].Title.Should().Be("Test Article 2"); // Older date
     }
 
     [Fact]
@@ -233,7 +233,7 @@ public class RssServiceTests
         var channel = await _rssService.GenerateSectionFeedAsync(section, items, TestContext.Current.CancellationToken);
 
         // Assert
-        channel.Items.First().Description.Should().Be("Test excerpt");
+        channel.Items[0].Description.Should().Be("Test excerpt");
     }
 
     [Fact]
@@ -247,7 +247,7 @@ public class RssServiceTests
         var channel = await _rssService.GenerateSectionFeedAsync(section, items, TestContext.Current.CancellationToken);
 
         // Assert
-        var externalItem = channel.Items.Last(); // Second item is external
+        var externalItem = channel.Items[^1]; // Second item is external
         externalItem.Link.Should().Be("https://example.com/article-2");
         externalItem.Guid.Should().Be("https://example.com/article-2");
     }
@@ -277,7 +277,7 @@ public class RssServiceTests
         var channel = await _rssService.GenerateSectionFeedAsync(section, internalItems, TestContext.Current.CancellationToken);
 
         // Assert
-        var internalItem = channel.Items.First();
+        var internalItem = channel.Items[0];
         internalItem.Link.Should().StartWith("https://localhost:5003");
         internalItem.Guid.Should().StartWith("https://localhost:5003");
     }
@@ -293,8 +293,8 @@ public class RssServiceTests
         var channel = await _rssService.GenerateSectionFeedAsync(section, items, TestContext.Current.CancellationToken);
 
         // Assert
-        channel.Items.First().Author.Should().Be("John Doe");
-        channel.Items.Last().Author.Should().Be("Jane Smith");
+        channel.Items[0].Author.Should().Be("John Doe");
+        channel.Items[^1].Author.Should().Be("Jane Smith");
     }
 
     [Fact]

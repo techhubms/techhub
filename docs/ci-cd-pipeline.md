@@ -4,7 +4,7 @@
 
 Tech Hub uses GitHub Actions for continuous integration (CI) and continuous deployment (CD) to a single Azure App Service Plan (Basic B2) hosting both the API and Web sites as separate Web Apps for Containers.
 
-All deployment logic lives in reusable PowerShell scripts (`scripts/Deploy-Infrastructure.ps1` and `scripts/Deploy-Application.ps1`) that can be run both locally and from GitHub Actions workflows.
+All deployment logic lives in reusable PowerShell scripts (`scripts/Deploy-Infrastructure.ps1`, `scripts/Deploy-Applications.ps1` and `scripts/Deploy-Application.ps1`) that can be run both locally and from GitHub Actions workflows.
 
 Production deployments authenticate with OIDC and use Azure Resource Manager to provision
 sites or update container images. They do not use SCM/Kudu uploads or publishing credentials.
@@ -43,7 +43,7 @@ Runs all quality checks and, when they pass, builds images and deploys to produc
 
 1. **Build** - Builds the entire .NET solution
 2. **Unit Tests** - Runs all unit tests
-3. **Integration Tests** - Runs API integration tests
+3. **Integration Tests** - Runs API and Infrastructure integration tests
 4. **PowerShell Tests** - Runs Pester tests for automation scripts
 5. **JavaScript Tests** - Runs Vitest tests for client-side JavaScript
 6. **Lint** - Checks code formatting and markdown linting
@@ -69,7 +69,7 @@ Jobs run in parallel for faster feedback (~5-10 minutes total).
 
 **Concurrency Strategy**:
 
-- **No workflow-level concurrency group** — each push starts its own CI run immediately, so new commits are never blocked by older runs waiting for environment approval
+- **No workflow-level concurrency group** — each push starts its own CI run immediately, so new commits are never blocked by older runs waiting to deploy
 - **Deployment jobs use per-environment concurrency** (`deploy-production`) to prevent conflicting deploys to the same environment; a running deploy is never cancelled, so infrastructure/Bicep deployments always run to completion
 - **Production E2E runs as the final steps of the `deploy-production` job**, so the same concurrency group covers deploy and E2E. A newer run's deploy starts only after the older run's deploy and E2E have finished; E2E never tests a site that a newer deploy is restarting, and nothing in the production pipeline is ever cancelled while running
 - **GitHub keeps one pending job per concurrency group** — when several runs queue up, only the newest pending deploy survives and older pending ones are cancelled before they start (the newest commit contains them)
@@ -96,18 +96,19 @@ Run only on `main` after the quality gate passes, and never on PRs.
    - Prunes old production versions in `ghcr.io` (the newest 5 and anything from the last 24 hours are kept; see [Container Image Retention](#container-image-retention))
 
 2. **Deploy & E2E Tests (Production)** - Infrastructure + application deployment, followed by E2E tests in the same job
-   - Uses GitHub environment protection (at least 1 required reviewer)
+   - Uses the `production` GitHub environment, which only accepts `main` and has no required reviewers (see [GitHub Environments](#github-environments))
    - First verifies that both images for the tag exist in `ghcr.io` (`docker manifest inspect`), so a missing image fails in seconds with the image name instead of as ten minutes of 503s
    - Automatically detects whether `infra/` or `scripts/` files have changed since the last successful deploy:
      - **Full deploy** (infrastructure changed): runs `Deploy-Infrastructure.ps1` (Phase 1: Bicep infra), then `Deploy-Applications.ps1` (Phase 2: API + Web App Service Bicep)
      - **Fast update** (no infrastructure changes): runs `Deploy-Application.ps1` - updates the App Service sites' container image tags only (`az webapp config set`), no Bicep evaluation
+     - **Known issue** ([#689](https://github.com/techhubms/techhub/issues/689)): the detection never finds the previous deployment (it filters on fields that GitHub leaves empty), so every run currently takes the full path. The post-deploy gate and automatic rollback below therefore don't run from CD
    - `Deploy-Application.ps1` also sets the `DEPLOY_IMAGE_TAG` app setting and runs the [post-deploy gate](#post-deploy-gate)
    - Creates an Application Insights release annotation (see [Release Annotations](#release-annotations))
    - Polls representative pages and the SignalR `/_blazor/negotiate` request until they answer 200 (negotiate within 5 seconds), for at most 10 minutes, then runs E2E tests against production (excluding `Category=Performance` and `Category=DevEnvironment`). The E2E run and the poll send the [E2E rate-limit bypass token](#e2e-rate-limit-bypass)
 
 #### Post-Deploy Gate
 
-`scripts/Wait-ForLiveVersion.ps1` is the readiness gate after a deploy. It polls the Web `/version` endpoint (up to 300 seconds) until the expected image tag is reported, then runs health and homepage smoke tests. The Web site only serves once its startup has reached the API, so a matching `/version` confirms the Web -> API -> database chain. `Deploy-Application.ps1` calls it and rolls back to the previous images when the gate fails.
+`scripts/Wait-ForLiveVersion.ps1` is the readiness gate after a deploy. It polls the Web `/version` endpoint (up to 300 seconds) until the expected image tag is reported, then runs health and homepage smoke tests. Web startup carries on when the API is unreachable, so a matching `/version` only shows that the new image is running. `Deploy-Application.ps1` calls it and rolls back to the previous images when the gate fails.
 
 #### Release Annotations
 
@@ -172,7 +173,7 @@ dotnet test tests/TechHub.E2E.Tests/TechHub.E2E.Tests.csproj `
 - Azure OpenAI: `oai-techhub-prod`
 - Key Vault: `kv-techhub-prod`
 - ACS (email): `acs-techhub-prod`
-- **Manual approval required** via GitHub Environments
+- **No manual approval**: every merge to `main` deploys (see [GitHub Environments](#github-environments))
 
 **Container Images**: Pushed to `ghcr.io` (GitHub Container Registry). Images are built and deployed only from `main`.
 
@@ -261,7 +262,8 @@ Configure these in GitHub repository settings → Secrets and variables → Acti
 | `AZURE_CLIENT_ID` | Application (client) ID of `sp-techhubms` |
 | `AZURE_TENANT_ID` | Azure Active Directory tenant ID |
 | `AZURE_SUBSCRIPTION_ID` | Azure subscription ID |
-| `ADMIN_IP_ADDRESSES` | Comma-separated IPs allowed through PostgreSQL and Key Vault firewalls |
+| `ADMIN_IP_ADDRESSES` | Comma-separated IPs allowed through the PostgreSQL, Key Vault and AI Foundry firewalls |
+| `TECHHUB_WEB_FEDERATED_PRINCIPAL_ID` | Principal ID of the Web identity that was federated with Entra ID. Set by an operator; full deploys fail without it (see [admin-authentication.md](admin-authentication.md#signing-in-without-a-client-secret)) |
 
 `Setup-OidcAuthentication.ps1` sets the Azure identity variables automatically from the current Azure CLI session.
 
@@ -324,7 +326,8 @@ Both deployment scripts can be run locally, making it easy to test without trigg
 **Application deployment**:
 
 ```powershell
-# Deploy the API + Web App Service sites with a specific image tag (fully standalone)
+# Deploy the API + Web App Service sites with a specific image tag.
+# Also needs $env:TECHHUB_WEB_FEDERATED_PRINCIPAL_ID (see Repository Variables).
 ./scripts/Deploy-Applications.ps1 -Mode deploy -ImageTag "20260501120000"
 
 # Fast image-only update (no Bicep evaluation)
@@ -335,15 +338,13 @@ Both deployment scripts can be run locally, making it easy to test without trigg
 
 When deploying to a completely new Azure subscription for the first time:
 
-1. **Deploy Infrastructure** (initial setup)
+1. **Deploy Phase 1 locally** using `./scripts/Deploy-Infrastructure.ps1 -Mode deploy`. Set the first-deploy secrets described under [Local Deployment](#local-deployment-powershell). This creates the Web managed identity.
+2. **Configure Web identity federation** as an operator with Graph permissions: run `./scripts/Manage-EntraId.ps1 -Environment production`, verify the federation issuer, audience and subject, and set the GitHub repository variable `TECHHUB_WEB_FEDERATED_PRINCIPAL_ID` to the Web identity's principal ID. See [Signing in without a client secret](admin-authentication.md#signing-in-without-a-client-secret).
+3. **Run the CD pipeline**
    - Go to GitHub Actions → "CD Pipeline"
-   - Click "Run workflow"
-   - This builds images, deploys production infrastructure (`rg-techhub-prod`), and deploys the applications
+   - Click "Run workflow" on `main`
+   - All CI checks run, images are built, and production infrastructure (`rg-techhub-prod`) and applications are deployed without waiting for approval
    - All resources live in a single resource group: `rg-techhub-prod`
-
-2. **Deploy Production** (when ready)
-   - The production deployment job awaits approval
-   - All CI checks run first, then images are built, then after approval, production infrastructure and application deploy
 
 **Note**: The Bicep templates default `apiImageTag`/`webImageTag` to an empty string, which `Deploy-Applications.ps1` resolves to a placeholder tag (`00000000000000`) when no `-ImageTag` is supplied in `validate`/`whatif` mode — a real tag is required for `deploy`. This solves the chicken-and-egg problem of needing the App Service sites to exist before images are built, but needing images to exist before the sites can be created with a real tag.
 
@@ -355,16 +356,12 @@ When deploying to a completely new Azure subscription for the first time:
 4. Quality gate validates all checks passed
 5. Docker images built (tagged with a timestamp)
 6. Images pushed to `ghcr.io`
-7. **Approval required** — Workflow pauses at the production deployment job
-   - Designated approvers receive notification
-   - Review commit details and changes
-   - Approve or reject deployment
-8. After approval, deployment proceeds:
-   - Deploys production infrastructure (Phase 1 Bicep: VNet, KV, PostgreSQL, ACS, …) if changed
-   - Deploys production applications (Phase 2 Bicep: API + Web App Service sites) if changed
-   - Fast image-update path if only image tags changed
+7. The production deployment job starts without manual approval:
+   - Deploys production infrastructure (Phase 1 Bicep: VNet, KV, PostgreSQL, ACS, …) if `infra/` or `scripts/` changed
+   - Deploys production applications (Phase 2 Bicep: API + Web App Service sites) if they changed
+   - Otherwise only updates the image tags (see the known issue under [Main Branch Deployment Jobs](#main-branch-deployment-jobs))
    - E2E tests run against production (excluding `Category=Performance`, `Category=DevEnvironment`)
-9. **Deployment complete** — Production is live with new version
+8. **Deployment complete** — Production is live with new version
 
 ## Monitoring
 
@@ -377,7 +374,7 @@ When deploying to a completely new Azure subscription for the first time:
 ### Post-Deployment
 
 - Monitor Application Insights for errors
-- Check App Service log stream / diagnostics in Azure Portal
+- Query the App Service logs in Log Analytics (SCM access is denied, so the portal log stream is unavailable)
 - Review metrics in Aspire Dashboard (local development)
 
 ## Rollback Procedures
@@ -425,7 +422,7 @@ Redeploy a previous image tag (it must still exist in `ghcr.io`, see [Container 
 - Verify Azure credentials are valid
 - Check Container Registry authentication
 - Ensure correct resource group and app names
-- Review App Service log stream / diagnostics in Azure Portal
+- Query the App Service logs in Log Analytics
 
 ### Rollback Failures
 

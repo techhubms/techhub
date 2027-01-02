@@ -61,7 +61,7 @@ Both API and Web App Service sites configure a single health-check path in their
 
 **Actual App Service behavior** (see [Monitor the health of App Service instances](https://learn.microsoft.com/azure/app-service/monitor-instances-health-check)) differs from Container Apps' restart-on-failure model and is more lenient:
 
-- Both `api` and `web` App Service Plans run **Basic B2 with a single instance**. Per Microsoft's own docs, a single-instance app is **never removed from the load balancer** while unhealthy — that would take down the entire site — so a failing `/health` never causes an outage by itself.
+- The API and Web sites share one App Service Plan running **Basic B2 with a single instance**. Per Microsoft's own docs, a single-instance app is **never removed from the load balancer** while unhealthy — that would take down the entire site — so a failing `/health` never causes an outage by itself.
 - After **one continuous hour** of unhealthy pings, App Service replaces the instance (a cold restart), capped at one replacement per hour and three per day per plan.
 - With 2+ instances, an unhealthy instance is pulled from rotation after `WEBSITE_HEALTHCHECK_MAXPINGFAILURES` consecutive failures (default 10, i.e. ~10 minutes), then replaced after the same one-hour threshold if it doesn't recover.
 
@@ -80,7 +80,7 @@ self-healing safety net than a restart storm risk.
 
 ## Implementation Details
 
-Health checks are implemented using standard ASP.NET Core Health Checks middleware and the `Aspire.ServiceDefaults` project.
+Health checks are implemented using standard ASP.NET Core Health Checks middleware and the `TechHub.ServiceDefaults` project.
 
 - **Liveness Check** (`self`): Registered in `ServiceDefaults/Extensions.cs`, tagged with `"live"`. Checks GC memory pressure — returns unhealthy if memory usage exceeds 95% of the high memory load threshold.
 - **Startup Health Check** (`startup`, API only): Tagged `"ready"`. Reports unhealthy until `StartupBackgroundService` has run database migrations and aborted jobs left in `running` state by a previous instance. Content is not synchronized at startup, because it already lives in the database. If migrations fail, the application stops instead of staying unhealthy. Included in `/health` but not in `/alive`.
@@ -89,7 +89,7 @@ Health checks are implemented using standard ASP.NET Core Health Checks middlewa
 - **API Connectivity Health Check** (`api-connectivity`, Web only): Calls the API's `/alive` endpoint to verify the Web instance can reach the API over the network. Included in `/health` but not in `/alive` — see rationale below.
 - **Aspire Service Defaults**: Maps both `/health` and `/alive` endpoints via `app.MapDefaultEndpoints()`.
 
-### Why Web Checks API Connectivity (and Only `/alive`, Not `/health`)
+### Why Web Checks API Connectivity Through `/alive`, Not `/health`
 
 Web's `SectionCache`/`HeroBannerCache` are populated once at startup and refreshed every 5 minutes,
 but a refresh failure after startup only logs a warning — it never flips Web back to unhealthy

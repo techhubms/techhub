@@ -43,7 +43,7 @@ public class ContentDetailTests : PlaywrightTestBase
         for (int i = 0; i < cardCount; i++)
         {
             var href = await cards.Nth(i).Locator(".card-link").GetHrefAsync();
-            if (href?.StartsWith("/") == true)
+            if (href?.StartsWith('/', StringComparison.Ordinal) == true)
             {
                 firstCardHref = href;
                 break;
@@ -145,7 +145,7 @@ public class ContentDetailTests : PlaywrightTestBase
         for (int i = 0; i < cardCount; i++)
         {
             var href = await cards.Nth(i).GetHrefAsync();
-            if (href?.StartsWith("/") == true)
+            if (href?.StartsWith('/', StringComparison.Ordinal) == true)
             {
                 firstCardHref = href;
                 break;
@@ -168,7 +168,7 @@ public class ContentDetailTests : PlaywrightTestBase
         // Extract slug from URL (everything after /videos/)
         var urlPattern = new Regex(@"/videos/([^/?#]+)");
         var match = urlPattern.Match(Page.Url);
-        match.Success.Should().BeTrue("URL should match /videos/{slug} pattern");
+        match.Success.Should().BeTrue("URL should match /videos/<slug> pattern");
 
         var slug = match.Groups[1].Value;
         slug.Should().NotMatchRegex(@"^\d{4}-\d{2}-\d{2}-",

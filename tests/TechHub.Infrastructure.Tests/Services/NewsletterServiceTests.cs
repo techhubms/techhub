@@ -626,7 +626,7 @@ public class NewsletterServiceTests : IClassFixture<DatabaseFixture<NewsletterSe
         var act = () => NewsletterService.BuildConfirmToken("user@example.com", secret);
 
         // Assert
-        act.Should().Throw<ArgumentException>().WithParameterName("secret");
+        act.Should().Throw<ArgumentException>().WithParameterName(nameof(secret));
     }
 
     [Theory]
@@ -638,7 +638,7 @@ public class NewsletterServiceTests : IClassFixture<DatabaseFixture<NewsletterSe
         var act = () => NewsletterService.BuildUnsubscribeToken("user@example.com", secret);
 
         // Assert
-        act.Should().Throw<ArgumentException>().WithParameterName("secret");
+        act.Should().Throw<ArgumentException>().WithParameterName(nameof(secret));
     }
 
     [Theory]

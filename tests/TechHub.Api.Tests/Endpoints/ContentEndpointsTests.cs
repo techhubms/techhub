@@ -1,6 +1,6 @@
 using System.Data;
+using System.Globalization;
 using System.Net;
-using System.Net.Http.Json;
 using Dapper;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -572,8 +572,8 @@ public class ContentEndpointsTests : IClassFixture<TechHubIntegrationTestApiFact
     public async Task GetCollectionTags_WithDateRangeFilter_FiltersCountsByDate()
     {
         // Arrange - Date range should affect tag counts
-        var fromDate = DateTimeOffset.UtcNow.AddDays(-30).ToString("yyyy-MM-dd");
-        var toDate = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd");
+        var fromDate = DateTimeOffset.UtcNow.AddDays(-30).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var toDate = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         // Act - Get tag cloud for last 30 days
         var response = await _client.GetAsync($"/api/sections/ai/collections/all/tags?from={fromDate}&to={toDate}", TestContext.Current.CancellationToken);
@@ -597,8 +597,8 @@ public class ContentEndpointsTests : IClassFixture<TechHubIntegrationTestApiFact
     {
         // Arrange - Combine tags and date range filters
         const string SelectedTag = "ai";
-        var fromDate = DateTimeOffset.UtcNow.AddDays(-90).ToString("yyyy-MM-dd");
-        var toDate = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd");
+        var fromDate = DateTimeOffset.UtcNow.AddDays(-90).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var toDate = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         // Act - Get tag cloud with both filters
         var response = await _client.GetAsync($"/api/sections/all/collections/all/tags?tags={SelectedTag}&from={fromDate}&to={toDate}", TestContext.Current.CancellationToken);
@@ -1473,8 +1473,8 @@ public class ContentEndpointsTests : IClassFixture<TechHubIntegrationTestApiFact
     public async Task GetCollectionItems_WithDateRange_ReturnsFilteredItems()
     {
         // Arrange - Use a date range that should include some items
-        var fromDate = DateTimeOffset.UtcNow.AddDays(-90).ToString("yyyy-MM-dd");
-        var toDate = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd");
+        var fromDate = DateTimeOffset.UtcNow.AddDays(-90).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var toDate = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         // Act
         var response = await _client.GetAsync($"/api/sections/all/collections/all/items?from={fromDate}&to={toDate}", TestContext.Current.CancellationToken);
@@ -1500,8 +1500,8 @@ public class ContentEndpointsTests : IClassFixture<TechHubIntegrationTestApiFact
     {
         // Arrange - an explicit 'to' with a time component should still be treated as the whole
         // day (not truncated), so it must return the same total as the plain date-only 'to'.
-        var fromDate = DateTimeOffset.UtcNow.AddDays(-90).ToString("yyyy-MM-dd");
-        var toDateOnly = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd");
+        var fromDate = DateTimeOffset.UtcNow.AddDays(-90).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var toDateOnly = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var toWithTime = $"{toDateOnly}T00:00:01Z";
 
         // Act
@@ -1536,8 +1536,8 @@ public class ContentEndpointsTests : IClassFixture<TechHubIntegrationTestApiFact
     {
         // Arrange - Combine tags and date range
         const string Tag = "AI";
-        var fromDate = DateTimeOffset.UtcNow.AddDays(-365).ToString("yyyy-MM-dd");
-        var toDate = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd");
+        var fromDate = DateTimeOffset.UtcNow.AddDays(-365).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var toDate = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         // Act
         var response = await _client.GetAsync($"/api/sections/all/collections/all/items?tags={Tag}&from={fromDate}&to={toDate}", TestContext.Current.CancellationToken);
@@ -1555,8 +1555,8 @@ public class ContentEndpointsTests : IClassFixture<TechHubIntegrationTestApiFact
     public async Task GetCollectionItems_WithDateRangeAndPagination_WorksCorrectly()
     {
         // Arrange
-        var fromDate = DateTimeOffset.UtcNow.AddYears(-3).ToString("yyyy-MM-dd");
-        var toDate = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd");
+        var fromDate = DateTimeOffset.UtcNow.AddYears(-3).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var toDate = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         const int PageSize = 5;
 
         // Act - Get first page
@@ -1585,8 +1585,8 @@ public class ContentEndpointsTests : IClassFixture<TechHubIntegrationTestApiFact
     public async Task GetCollectionItems_FromDateTakesPrecedenceOverLastDays()
     {
         // Arrange - from/to should take precedence over lastDays
-        var fromDate = DateTimeOffset.UtcNow.AddYears(-2).ToString("yyyy-MM-dd");
-        var toDate = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd");
+        var fromDate = DateTimeOffset.UtcNow.AddYears(-2).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var toDate = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         // Act - Provide both from/to and lastDays
         var responseWithFromTo = await _client.GetAsync($"/api/sections/all/collections/all/items?from={fromDate}&to={toDate}&lastDays=7", TestContext.Current.CancellationToken);

@@ -59,7 +59,7 @@ Both the Web and API projects read from the `AzureAd` configuration section. Whe
 | `AzureAd:TenantId` | Directory (tenant) ID |
 | `AzureAd:ClientId` | Application (client) ID (same as Web) |
 
-The API validates the `Admin.Access` scope (hardcoded in `Program.cs`) because the scope name is part of the app registration contract, not an environment-specific value. The API does not need a client credential because it only validates incoming tokens — it does not acquire tokens itself.
+The API validates the `Admin.Access` scope (hardcoded in `Authorization/AdminAuthorization.cs`) because the scope name is part of the app registration contract, not an environment-specific value. The API does not need a client credential because it only validates incoming tokens — it does not acquire tokens itself.
 
 ## Local Development Setup
 
@@ -148,7 +148,7 @@ The Bicep templates pass Azure AD configuration as App Service app settings:
 | `AzureAd__ClientCredentials__0__ManagedIdentityClientId` | Client ID of `id-techhub-web-prod`, read by `applications.bicep` | Web only |
 | `AzureAd__Scopes` | Plain app setting derived in `web.bicep` as `api://<client-id>/Admin.Access` | Web only |
 
-The tenant and client IDs are identifiers, not secrets, so they are committed in the parameter file. `readEnvironmentVariable()` in the parameter files is only used for the image tags and infrastructure inputs such as the PostgreSQL password and admin IPs.
+The tenant and client IDs are identifiers, not secrets, so they are committed in the parameter file. `readEnvironmentVariable()` in the parameter files is only used for the image tags and infrastructure inputs such as the admin IPs.
 
 ## Implementation Reference
 

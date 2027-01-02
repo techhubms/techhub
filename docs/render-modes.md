@@ -41,7 +41,7 @@ Blazor components have two key lifecycle methods for loading data:
 | Method | When It Runs | Use For |
 |--------|--------------|---------|
 | `OnInitializedAsync` | **Once** per component instance | Initial data loading, one-time setup |
-| `OnParametersSetAsync` | On **every** parameter set (initial + every re-render) | Reacting to actual parameter changes |
+| `OnParametersSetAsync` | On **every** parameter set (initial + whenever the parent or router supplies parameters again) | Reacting to actual parameter changes |
 
 ### Rule of Thumb
 
@@ -49,7 +49,7 @@ Blazor components have two key lifecycle methods for loading data:
 
 ### Why This Matters
 
-With global InteractiveServer and prerendering, `OnParametersSetAsync` runs on every render cycle. While `PersistentComponentState.TryTakeFromJson` guards the hydration re-render (since it's one-shot), any subsequent re-render would bypass that guard and trigger duplicate API calls. Using `OnInitializedAsync` avoids this entirely because it runs only once.
+`OnParametersSetAsync` can run again with unchanged values, for example when a parent re-renders. While `PersistentComponentState.TryTakeFromJson` guards the hydration render (since it's one-shot), any later parameter set would bypass that guard and trigger duplicate API calls. Using `OnInitializedAsync` avoids this entirely because it runs only once.
 
 ### The `previous*` Change-Tracking Pattern
 

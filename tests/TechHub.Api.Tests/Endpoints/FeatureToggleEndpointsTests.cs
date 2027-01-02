@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using System.Xml.Linq;
 using FluentAssertions;
 using TechHub.Core.Models.FeatureToggles;
@@ -26,7 +25,11 @@ public class FeatureToggleEndpointsTests : IClassFixture<TechHubIntegrationTestA
 
     public async ValueTask InitializeAsync() => await SetModeAsync(FeatureKeys.Timeline, "Admins");
 
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    public ValueTask DisposeAsync()
+    {
+        _client.Dispose();
+        return ValueTask.CompletedTask;
+    }
 
     // ── GET /api/feature-toggles ─────────────────────────────────────────────
 

@@ -125,7 +125,7 @@ public class NavHeaderTests : BunitContext
 
         // Assert - About is the last section header
         var sectionHeaders = cut.FindAll(".mobile-menu-section-header");
-        var aboutLink = sectionHeaders.Last();
+        var aboutLink = sectionHeaders[^1];
         aboutLink.TextContent.Should().Contain("About");
         aboutLink.GetAttribute("href").Should().Be("/about");
     }

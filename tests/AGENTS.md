@@ -30,6 +30,7 @@ This directory contains all automated tests implementing a **testing diamond str
 - Use `[Theory]` with `[InlineData]` for parameterized scenarios
 - Use FluentAssertions for readable assertions
 - We prefer stubs (state verification) for data provision, mocks (behavior verification) for interaction verification
+- Test projects follow the same build rules as `src/`: warnings fail the build. Rules that don't apply to tests are switched off, with the reason, in [Directory.Build.props](Directory.Build.props) and the `[tests/**.cs]` section of `.editorconfig`
 
 **⚠️ Ask First**:
 
