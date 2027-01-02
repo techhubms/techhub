@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Playwright;
 using TechHub.E2E.Tests.Helpers;
+using TechHub.Web.Configuration;
 
 namespace TechHub.E2E.Tests.Web;
 
@@ -23,6 +24,21 @@ namespace TechHub.E2E.Tests.Web;
 public class HighlightingTests : PlaywrightTestBase
 {
     public HighlightingTests(PlaywrightCollectionFixture fixture) : base(fixture) { }
+
+    [Fact]
+    public async Task CdnIntegrityValues_ShouldMatchConfiguredHashes()
+    {
+        // Arrange & Act
+        await Page.GotoRelativeAsync("/ai/genai-advanced");
+        var integrities = await Page.EvaluateAsync<string[]>(
+            "() => [window.TechHubCDN.highlightJs.coreIntegrity, window.TechHubCDN.highlightJs.themeIntegrity, window.TechHubCDN.highlightJs.thirdPartyLanguages.terraform.integrity]");
+
+        // Assert
+        integrities.Should().Equal(
+            CdnLibraries.HighlightJs.CoreIntegrity,
+            CdnLibraries.HighlightJs.ThemeIntegrity,
+            CdnLibraries.HighlightJs.ThirdPartyLanguages.TerraformIntegrity);
+    }
 
     [Fact]
     public async Task CodeBlocks_ShouldHave_SyntaxHighlighting()

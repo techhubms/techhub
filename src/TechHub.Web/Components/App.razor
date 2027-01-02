@@ -220,14 +220,14 @@
             highlightJs: {
                 version: '@TechHub.Web.Configuration.CdnLibraries.HighlightJs.Version',
                 cdnUrl: '@TechHub.Web.Configuration.CdnLibraries.HighlightJs.CdnUrl',
-                coreIntegrity: '@TechHub.Web.Configuration.CdnLibraries.HighlightJs.CoreIntegrity',
-                themeIntegrity: '@TechHub.Web.Configuration.CdnLibraries.HighlightJs.ThemeIntegrity',
+                coreIntegrity: @(new MarkupString(System.Text.Json.JsonSerializer.Serialize(TechHub.Web.Configuration.CdnLibraries.HighlightJs.CoreIntegrity))),
+                themeIntegrity: @(new MarkupString(System.Text.Json.JsonSerializer.Serialize(TechHub.Web.Configuration.CdnLibraries.HighlightJs.ThemeIntegrity))),
                 themeFile: '@TechHub.Web.Configuration.CdnLibraries.HighlightJs.ThemeFile',
                 languages: @(new MarkupString(System.Text.Json.JsonSerializer.Serialize(TechHub.Web.Configuration.CdnLibraries.HighlightJs.Languages))),
                 thirdPartyLanguages: {
                     terraform: {
                         url: '@TechHub.Web.Configuration.CdnLibraries.HighlightJs.ThirdPartyLanguages.TerraformCdnUrl',
-                        integrity: '@TechHub.Web.Configuration.CdnLibraries.HighlightJs.ThirdPartyLanguages.TerraformIntegrity'
+                        integrity: @(new MarkupString(System.Text.Json.JsonSerializer.Serialize(TechHub.Web.Configuration.CdnLibraries.HighlightJs.ThirdPartyLanguages.TerraformIntegrity)))
                     }
                 }
             },
