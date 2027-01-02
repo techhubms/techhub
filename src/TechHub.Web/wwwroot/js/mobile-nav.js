@@ -6,6 +6,9 @@
 // ============================================================================
 
 window.mobileNav = {
+    _escapeHandlers: new Map(),
+    _nextEscapeHandlerId: 0,
+
     /** Lock body scroll when mobile menu is open (preserves scroll position) */
     lockScroll: () => {
         const scrollY = window.scrollY;
@@ -40,7 +43,16 @@ window.mobileNav = {
         };
         document.addEventListener('keydown', handler);
 
-        // Store handler for potential cleanup
-        window.mobileNav._escapeHandler = handler;
+        const id = ++window.mobileNav._nextEscapeHandlerId;
+        window.mobileNav._escapeHandlers.set(id, handler);
+        return id;
+    },
+
+    unregisterEscapeHandler: (id) => {
+        const handler = window.mobileNav._escapeHandlers.get(id);
+        if (handler) {
+            document.removeEventListener('keydown', handler);
+            window.mobileNav._escapeHandlers.delete(id);
+        }
     }
 };
