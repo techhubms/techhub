@@ -24,9 +24,6 @@ public class ContentProcessorOptions
     /// <summary>Delay in milliseconds between HTTP requests to prevent rate limiting.</summary>
     public int RequestDelayMs { get; init; } = 10_000;
 
-    /// <summary>HTTP request timeout in seconds for fetching article content.</summary>
-    public int RequestTimeoutSeconds { get; init; } = 30;
-
     /// <summary>Maximum number of items to process per run (0 = unlimited).</summary>
     public int MaxItemsPerRun { get; init; }
 

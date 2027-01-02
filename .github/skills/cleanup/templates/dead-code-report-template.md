@@ -2,13 +2,9 @@
 
 **Total**: {TOTAL_DEAD_CODE_COUNT} items
 
-## 🟢 High Confidence - Safe to Remove ({UNUSED_USINGS_COUNT})
+## 🟡 Review First ({EMPTY_TYPES_COUNT} empty types, {COMMENTED_CODE_COUNT} commented)
 
-{UNUSED_USINGS_DETAILS}
-
-## 🟡 Medium Confidence - Review First ({UNUSED_MEMBERS_COUNT} members, {COMMENTED_CODE_COUNT} commented)
-
-{UNUSED_MEMBERS_DETAILS}
+{EMPTY_TYPES_DETAILS}
 
 {COMMENTED_CODE_DETAILS}
 

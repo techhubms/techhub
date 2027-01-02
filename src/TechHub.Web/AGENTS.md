@@ -195,7 +195,7 @@ Images provided in three formats: JPEG XL (`.jxl`, best compression), WebP (`.we
 Section backgrounds: `/images/section-backgrounds/{section-name}.{format}`
 
 - CSS backgrounds: Reference `.webp`
-- `<img>` tags: Use the `ResponsiveImage` component for automatic `<picture>` generation (it exists but no page uses it today)
+- `<img>` tags: Wrap in `<picture>` with the `.jxl` and `.webp` sources and a `.jpg` fallback
 
 ### Loading Rules
 
@@ -305,8 +305,6 @@ Admin pages: `AdminDashboard`, `AdminContentItems`, `AdminContentPreview`, `Admi
 **Admin modals**: `AddContentModal`, `ContentItemEditorModal`, `JsonEditorModal`
 
 **Admin review components**: `ReviewOverview` (review cards, product-name queue and features to review; data in `ReviewOverviewData`) and `ContentFixReviews` (content fixer proposals with the Run Cleanup button)
-
-**Unused components** (exist, but no page or component renders them; keep or delete deliberately): `ResponsiveImage`, `MobileSidebarCollapse` (only tests render it), `SidebarRssLinks`
 
 **Services** (`Services/`): `TechHubApiClient` / `ITechHubApiClient`, `AdminTokenDelegatingHandler`, `BrandingService`, `FaviconService`, `ErrorService`, `DateHelper`, `SectionHelper`, `ContentGridStateCache`, `HomepageStatsState`, `SectionCacheRefreshService`, `SectionCacheHealthCheck` (the `SectionCache` itself lives in `TechHub.Core.Models`), `HeroBannerCache` (+ `HeroBannerCacheRefreshService`), `ApiHealthCheck`
 

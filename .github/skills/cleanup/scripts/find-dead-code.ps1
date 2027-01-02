@@ -5,11 +5,7 @@ param(
     
     [Parameter()]
     [ValidateSet('Console', 'Markdown', 'Json')]
-    [string]$OutputFormat = 'Console',
-    
-    [Parameter()]
-    [ValidateSet('All', 'Methods', 'Properties', 'Fields')]
-    [string]$Category = 'All'
+    [string]$OutputFormat = 'Console'
 )
 
 $ErrorActionPreference = "Stop"
@@ -59,79 +55,8 @@ function Get-SourceFiles {
     }
 }
 
-# Find-UnusedUsings function removed - unused usings are already handled by dotnet format in Step 2
-
-function Find-UnusedPrivateMembers {
-    param([string]$SourceRoot)
-    
-    $results = @()
-    $csFiles = @(Get-SourceFiles -Path (Join-Path $SourceRoot "src") -Filter "*.cs")
-    
-    foreach ($file in $csFiles) {
-        $content = Get-Content $file.FullName -Raw
-        
-        # Skip Minimal API endpoint files - methods are registered via MapGet/MapPost/etc
-        if ($file.FullName -match '[\\/]Endpoints[\\/].*\.cs$') {
-            continue
-        }
-        
-        # Skip Blazor code-behind files - methods bound via @onclick, @onchange, etc
-        if ($file.FullName -match '\.razor\.cs$') {
-            continue
-        }
-        
-        # Find private fields
-        $privateFieldPattern = 'private\s+(?:readonly\s+)?[\w<>\[\],\s]+\s+(_\w+)\s*[;=]'
-        $fieldMatches = [regex]::Matches($content, $privateFieldPattern)
-        
-        foreach ($match in $fieldMatches) {
-            $fieldName = $match.Groups[1].Value
-            
-            # Count occurrences (should be > 1 if used)
-            $usageCount = ([regex]::Matches($content, [regex]::Escape($fieldName))).Count
-            
-            if ($usageCount -le 1) {
-                $results += [PSCustomObject]@{
-                    Category   = "Potentially Unused Field"
-                    File       = $file.Name
-                    FullPath   = $file.FullName
-                    Member     = $fieldName
-                    Confidence = "Medium"
-                    Note       = "Only found $usageCount occurrence(s) - verify manually"
-                }
-            }
-        }
-        
-        # Find private methods
-        $privateMethodPattern = 'private\s+(?:static\s+)?(?:async\s+)?[\w<>\[\],\s]+\s+(\w+)\s*\('
-        $methodMatches = [regex]::Matches($content, $privateMethodPattern)
-        
-        foreach ($match in $methodMatches) {
-            $methodName = $match.Groups[1].Value
-            
-            # Skip constructors and common patterns
-            if ($methodName -match '^(Dispose|Initialize|Configure)') {
-                continue
-            }
-            
-            # Count occurrences
-            $usageCount = ([regex]::Matches($content, "\b$([regex]::Escape($methodName))\s*\(")).Count
-            
-            if ($usageCount -le 1) {
-                $results += [PSCustomObject]@{
-                    Category   = "Potentially Unused Method"
-                    File       = $file.Name
-                    FullPath   = $file.FullName
-                    Member     = $methodName
-                    Confidence = "Low"
-                    Note       = "Only found $usageCount call(s) - may be called externally or via reflection"
-                }
-            }
-        }
-    }
-    
-    return $results
-}
+# Unused usings, private members and parameters are not checked here: the build already fails on them
+# (IDE0005, IDE0051, IDE0052 and IDE0060 in .editorconfig)
 
 function Find-EmptyClassesAndInterfaces {
     param([string]$SourceRoot)
@@ -260,83 +185,6 @@ function Find-CommentedCode {
     return $results
 }
 
-function Find-UnusedParameters {
-    param([string]$SourceRoot)
-    
-    $results = @()
-    $csFiles = @(Get-SourceFiles -Path (Join-Path $SourceRoot "src") -Filter "*.cs")
-    
-    foreach ($file in $csFiles) {
-        $content = Get-Content $file.FullName -Raw
-        
-        # Skip certain file types with expected unused parameters
-        $skipFile = $false
-        
-        # Minimal API endpoint files often have injected parameters for future use
-        if ($file.FullName -match '[\\/]Endpoints[\\/].*\.cs$') {
-            $skipFile = $true
-        }
-        
-        # Middleware constructors have standard ASP.NET Core parameters
-        if ($file.FullName -match 'Middleware\.cs$') {
-            $skipFile = $true
-        }
-        
-        # ContentFixer is a utility tool with many placeholder parameters
-        if ($file.FullName -match '[\\/]TechHub\.ContentFixer[\\/]') {
-            $skipFile = $true
-        }
-        
-        if ($skipFile) {
-            continue
-        }
-        
-        # Find method signatures with parameters
-        $methodPattern = '(?:public|private|protected|internal)\s+(?:static\s+)?(?:async\s+)?[\w<>\[\],\s]+\s+(\w+)\s*\(([^)]*)\)\s*\{([^}]+)\}'
-        $methodMatches = [regex]::Matches($content, $methodPattern, [System.Text.RegularExpressions.RegexOptions]::Singleline)
-        
-        foreach ($match in $methodMatches) {
-            $methodName = $match.Groups[1].Value
-            $parameters = $match.Groups[2].Value
-            $methodBody = $match.Groups[3].Value
-            
-            # Skip empty parameter lists
-            if ([string]::IsNullOrWhiteSpace($parameters)) {
-                continue
-            }
-            
-            # Parse parameters
-            $paramList = $parameters -split ','
-            foreach ($param in $paramList) {
-                # Extract parameter name (last word before = or end)
-                if ($param -match '\s+(\w+)\s*(?:=|$)') {
-                    $paramName = $Matches[1]
-                    
-                    # Skip common parameter names that are typically used
-                    if ($paramName -in @('sender', 'e', 'args', 'cancellationToken')) {
-                        continue
-                    }
-                    
-                    # Check if parameter is used in method body
-                    if ($methodBody -notmatch "\b$([regex]::Escape($paramName))\b") {
-                        $results += [PSCustomObject]@{
-                            Category   = "Unused Parameter"
-                            File       = $file.Name
-                            FullPath   = $file.FullName
-                            Method     = $methodName
-                            Parameter  = $paramName
-                            Confidence = "Medium"
-                            Note       = "Parameter not referenced in method body"
-                        }
-                    }
-                }
-            }
-        }
-    }
-    
-    return $results
-}
-
 function Find-UnusedCssClasses {
     param([string]$SourceRoot)
     
@@ -424,12 +272,10 @@ $root = Get-SourceRoot
 Write-Host "Scanning for dead code in: $root" -ForegroundColor Cyan
 
 $allResults = @{
-    UnusedMembers    = @()
-    EmptyClasses     = @()
-    CommentedCode    = @()
-    UnusedParameters = @()
-    UnusedCss        = @()
-    Summary          = @{
+    EmptyClasses  = @()
+    CommentedCode = @()
+    UnusedCss     = @()
+    Summary       = @{
         TotalIssues      = 0
         HighConfidence   = 0
         MediumConfidence = 0
@@ -437,82 +283,46 @@ $allResults = @{
     }
 }
 
-# Note: Unused usings are handled by dotnet format in Step 2 of the cleanup process
-
-# Find unused private members
-if ($Category -in @('All', 'Methods', 'Properties', 'Fields')) {
-    Write-Host "`nChecking for unused private members..." -ForegroundColor Yellow
-    try {
-        $allResults.UnusedMembers = Find-UnusedPrivateMembers -SourceRoot $root
-        Write-Host "  Found $($allResults.UnusedMembers.Count) potentially unused members" -ForegroundColor $(if ($allResults.UnusedMembers.Count -gt 0) { "Yellow" } else { "Green" })
-    }
-    catch {
-        Write-Warning "  Could not check private members: $($_.Exception.Message)"
-        Write-Host "  Skipping unused members check" -ForegroundColor Gray
-    }
-}
-
 # Find empty classes and interfaces
-if ($Category -eq 'All') {
-    Write-Host "`nChecking for empty classes and interfaces..." -ForegroundColor Yellow
-    try {
-        $emptyClasses = @(Find-EmptyClassesAndInterfaces -SourceRoot $root)
-        $allResults.EmptyClasses = $emptyClasses
-        $count = if ($emptyClasses) { $emptyClasses.Count } else { 0 }
-        Write-Host "  Found $count empty classes/interfaces" -ForegroundColor $(if ($count -gt 0) { "Yellow" } else { "Green" })
-    }
-    catch {
-        Write-Warning "  Could not check empty classes: $($_.Exception.Message)"
-        Write-Host "  Skipping empty class check" -ForegroundColor Gray
-    }
+Write-Host "`nChecking for empty classes and interfaces..." -ForegroundColor Yellow
+try {
+    $emptyClasses = @(Find-EmptyClassesAndInterfaces -SourceRoot $root)
+    $allResults.EmptyClasses = $emptyClasses
+    $count = if ($emptyClasses) { $emptyClasses.Count } else { 0 }
+    Write-Host "  Found $count empty classes/interfaces" -ForegroundColor $(if ($count -gt 0) { "Yellow" } else { "Green" })
+}
+catch {
+    Write-Warning "  Could not check empty classes: $($_.Exception.Message)"
+    Write-Host "  Skipping empty class check" -ForegroundColor Gray
 }
 
 # Find commented code
-if ($Category -eq 'All') {
-    Write-Host "`nChecking for commented code..." -ForegroundColor Yellow
-    try {
-        $commentedCode = @(Find-CommentedCode -SourceRoot $root)
-        $allResults.CommentedCode = $commentedCode
-        $count = if ($commentedCode) { $commentedCode.Count } else { 0 }
-        Write-Host "  Found $count potential commented code blocks" -ForegroundColor $(if ($count -gt 0) { "Yellow" } else { "Green" })
-    }
-    catch {
-        Write-Warning "  Could not check commented code: $($_.Exception.Message)"
-        Write-Host "  Skipping commented code check" -ForegroundColor Gray
-    }
+Write-Host "`nChecking for commented code..." -ForegroundColor Yellow
+try {
+    $commentedCode = @(Find-CommentedCode -SourceRoot $root)
+    $allResults.CommentedCode = $commentedCode
+    $count = if ($commentedCode) { $commentedCode.Count } else { 0 }
+    Write-Host "  Found $count potential commented code blocks" -ForegroundColor $(if ($count -gt 0) { "Yellow" } else { "Green" })
 }
-
-# Find unused parameters
-if ($Category -eq 'All') {
-    Write-Host "`nChecking for unused method parameters..." -ForegroundColor Yellow
-    try {
-        $allResults.UnusedParameters = Find-UnusedParameters -SourceRoot $root
-        Write-Host "  Found $($allResults.UnusedParameters.Count) potentially unused parameters" -ForegroundColor $(if ($allResults.UnusedParameters.Count -gt 0) { "Yellow" } else { "Green" })
-    }
-    catch {
-        Write-Warning "  Could not check unused parameters: $($_.Exception.Message)"
-        Write-Host "  Skipping unused parameter check" -ForegroundColor Gray
-    }
+catch {
+    Write-Warning "  Could not check commented code: $($_.Exception.Message)"
+    Write-Host "  Skipping commented code check" -ForegroundColor Gray
 }
 
 # Find unused CSS classes
-if ($Category -eq 'All') {
-    Write-Host "`nChecking for unused CSS classes..." -ForegroundColor Yellow
-    try {
-        $allResults.UnusedCss = Find-UnusedCssClasses -SourceRoot $root
-    }
-    catch {
-        Write-Warning "  Could not check CSS classes: $($_.Exception.Message)"
-        Write-Host "  Skipping CSS class check" -ForegroundColor Gray
-    }
+Write-Host "`nChecking for unused CSS classes..." -ForegroundColor Yellow
+try {
+    $allResults.UnusedCss = @(Find-UnusedCssClasses -SourceRoot $root)
+}
+catch {
+    Write-Warning "  Could not check CSS classes: $($_.Exception.Message)"
+    Write-Host "  Skipping CSS class check" -ForegroundColor Gray
 }
 
 # Calculate summary
 $allIssues = @()
-if ($allResults.UnusedMembers) { $allIssues += @($allResults.UnusedMembers) }
 if ($allResults.EmptyClasses) { $allIssues += @($allResults.EmptyClasses) }
 if ($allResults.CommentedCode) { $allIssues += @($allResults.CommentedCode) }
-if ($allResults.UnusedParameters) { $allIssues += @($allResults.UnusedParameters) }
 if ($allResults.UnusedCss) { $allIssues += @($allResults.UnusedCss) }
 
 $allResults.Summary.TotalIssues = $allIssues.Count
@@ -527,40 +337,12 @@ $allResults.Summary.LowConfidence = @($allIssues | Where-Object { $_.Confidence 
 switch ($OutputFormat) {
     'Console' {
         Write-Host "`n===== Dead Code Detection Results =====" -ForegroundColor Cyan
-        Write-Host "Note: Unused usings are automatically removed by 'dotnet format' in Step 2" -ForegroundColor Gray
-        
-        $unusedMembersCount = @($allResults.UnusedMembers).Count
-        if ($unusedMembersCount -gt 0) {
-            Write-Host "`nPotentially Unused Members:" -ForegroundColor Yellow
-            foreach ($member in $allResults.UnusedMembers) {
-                $confidence = switch ($member.Confidence) {
-                    "High" { "🔴" }
-                    "Medium" { "🟡" }
-                    "Low" { "🟢" }
-                }
-                Write-Host "  $confidence $($member.File): $($member.Member) ($($member.Category))" -ForegroundColor Yellow
-            }
-        }
         
         $emptyClassesCount = @($allResults.EmptyClasses).Count
         if ($emptyClassesCount -gt 0) {
             Write-Host "`nEmpty Classes/Interfaces:" -ForegroundColor Yellow
             foreach ($item in $allResults.EmptyClasses) {
                 Write-Host "  🔴 $($item.File): $($item.Member) ($($item.Category))" -ForegroundColor Yellow
-            }
-        }
-        
-        $unusedParametersCount = @($allResults.UnusedParameters).Count
-        if ($unusedParametersCount -gt 0) {
-            Write-Host "`nUnused Method Parameters:" -ForegroundColor Yellow
-            @($allResults.UnusedParameters) | Group-Object File | ForEach-Object {
-                Write-Host "  📁 $($_.Name): $($_.Count) unused parameter(s)" -ForegroundColor Yellow
-                $_.Group | Select-Object -First 3 | ForEach-Object {
-                    Write-Host "    🟡 $($_.Method): parameter '$($_.Parameter)'" -ForegroundColor Yellow
-                }
-                if ($_.Count -gt 3) {
-                    Write-Host "    ...and $($_.Count - 3) more"
-                }
             }
         }
         
@@ -608,17 +390,6 @@ switch ($OutputFormat) {
 | Low Confidence | $($allResults.Summary.LowConfidence) |
 
 "@
-        
-        $unusedMembersCount = @($allResults.UnusedMembers).Count
-        if ($unusedMembersCount -gt 0) {
-            $output += "`n### Potentially Unused Members`n`n"
-            $output += "| Confidence | File | Member | Category |`n"
-            $output += "|------------|------|--------|----------|`n"
-            foreach ($member in $allResults.UnusedMembers) {
-                $emoji = switch ($member.Confidence) { "High" { "🔴" } "Medium" { "🟡" } "Low" { "🟢" } }
-                $output += "| $emoji $($member.Confidence) | ``$($member.File)`` | ``$($member.Member)`` | $($member.Category) |`n"
-            }
-        }
         
         $commentedCodeCount = @($allResults.CommentedCode).Count
         if ($commentedCodeCount -gt 0) {

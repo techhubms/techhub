@@ -5,10 +5,8 @@
 
 .DESCRIPTION
     Performs a logical dump of the production TechHub PostgreSQL database (content_items and
-    related tables only) and restores it to the target environment. This replaces the need to
-    run ContentSyncService locally — developers get a production data snapshot
-    instead of processing markdown files. ContentSync has been removed from production; the
-    database is now the single source of truth.
+    related tables only) and restores it to the target environment, so developers get a
+    production data snapshot. The database is the single source of truth.
 
     Prerequisites:
     - pg_dump and psql (or pg_restore) installed locally (PostgreSQL client tools)

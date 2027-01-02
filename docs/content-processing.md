@@ -274,7 +274,6 @@ Configured under `"ContentProcessor"` in `appsettings.json`:
 | `IntervalMinutes` | `1` | How often the scheduler checks for due feeds, not how often every feed is downloaded |
 | `ItemAgeLimitDays` | `365` | RSS items older than this are skipped at ingestion |
 | `RequestDelayMs` | `10000` | Delay between items within a run, to avoid AI and site rate limits |
-| `RequestTimeoutSeconds` | `30` | Declared in the options class, but the HTTP clients use fixed timeouts configured in the API startup |
 | `MaxItemsPerRun` | `0` | Maximum new items per run (`0` = unlimited) |
 | `MaxYouTubeTagCount` | `15` | YouTube videos with more tags are assumed to be tag-spammed and their tags are ignored. `0` disables YouTube tag fetching |
 | `FailedUrlRetentionDays` | `7` | Failed URL records older than this are purged so the URLs are retried. `0` keeps them forever |
