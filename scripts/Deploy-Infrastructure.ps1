@@ -236,32 +236,6 @@ else {
     Write-Ok "ADMIN_IP_ADDRESSES is set: $($env:ADMIN_IP_ADDRESSES)"
 }
 
-# POSTGRES_ADMIN_PASSWORD — required for production.
-# If not set, reads from Key Vault secret 'techhub-prod-postgres-admin-password'.
-if (-not $env:POSTGRES_ADMIN_PASSWORD) {
-    Write-Detail "POSTGRES_ADMIN_PASSWORD not set — trying Key Vault..."
-    try {
-        $kvPassword = (az keyvault secret show `
-            --vault-name kv-techhub-prod `
-            --name techhub-prod-postgres-admin-password `
-            --query value -o tsv 2>$null)
-        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($kvPassword)) {
-            $env:POSTGRES_ADMIN_PASSWORD = $kvPassword
-            Write-Ok "POSTGRES_ADMIN_PASSWORD read from Key Vault"
-        }
-    } catch {}
-}
-
-if (-not $env:POSTGRES_ADMIN_PASSWORD) {
-    Write-Fail "POSTGRES_ADMIN_PASSWORD is not set and could not be read from Key Vault."
-    Write-Detail "Set it with: `$env:POSTGRES_ADMIN_PASSWORD = '<password>'"
-    Write-Detail "Or ensure kv-techhub-prod is accessible and contains 'techhub-prod-postgres-admin-password'."
-    exit 1
-}
-else {
-    Write-Ok "POSTGRES_ADMIN_PASSWORD is set"
-}
-
 # ============================================================================
 # DEPLOYMENT
 # ============================================================================

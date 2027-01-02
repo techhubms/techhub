@@ -42,13 +42,6 @@ param primaryHosts string[] = []
 @description('PostgreSQL server name')
 param postgresServerName string = 'psql-techhub-prod'
 
-@description('PostgreSQL administrator login')
-param postgresAdminLogin string = 'techhubadmin'
-
-@secure()
-@description('PostgreSQL administrator password')
-param postgresAdminPassword string = ''
-
 @description('Object ID of the Microsoft Entra group that administers PostgreSQL. The API identity is deliberately not an administrator.')
 param postgresEntraAdminGroupObjectId string
 
@@ -263,8 +256,6 @@ module postgres './modules/postgres.bicep' = {
   params: {
     location: location
     serverName: postgresServerName
-    administratorLogin: postgresAdminLogin
-    administratorLoginPassword: postgresAdminPassword
     skuName: 'Standard_B1ms'
     skuTier: 'Burstable'
     backupRetentionDays: 21

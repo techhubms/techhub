@@ -2,7 +2,7 @@ Describe "Deploy-Infrastructure" {
     BeforeAll {
         . $PSScriptRoot/TestHelpers.ps1
         $realScript = Join-Path $PSScriptRoot "../../scripts/Deploy-Infrastructure.ps1"
-        $envNames = @('ADMIN_IP_ADDRESSES', 'POSTGRES_ADMIN_PASSWORD', 'NEWSLETTER_ACS_ENDPOINT')
+        $envNames = @('ADMIN_IP_ADDRESSES', 'NEWSLETTER_ACS_ENDPOINT')
         $paramsText = "using '../infrastructure.bicep'`nparam linkEmailDomain = false`n"
 
         function Start-InfraDeploy {
@@ -21,7 +21,6 @@ Describe "Deploy-Infrastructure" {
     BeforeEach {
         $savedEnv = Save-EnvironmentVariable $envNames
         $env:ADMIN_IP_ADDRESSES = '1.2.3.4'
-        $env:POSTGRES_ADMIN_PASSWORD = 'not-a-real-password'
         $env:NEWSLETTER_ACS_ENDPOINT = $null
 
         $sandboxes = [System.Collections.Generic.List[string]]::new()
@@ -159,35 +158,6 @@ Describe "Deploy-Infrastructure" {
             $result.ExitCode | Should -Be 1
             $result.Output | Should -Match 'ADMIN_IP_ADDRESSES is not set'
             Should -Invoke New-AzDeployment -Times 0 -Exactly
-        }
-
-        It "Falls back to the Key Vault secret for POSTGRES_ADMIN_PASSWORD" {
-            $env:POSTGRES_ADMIN_PASSWORD = $null
-            Add-CliRule $cli 'az' '^az keyvault secret show --vault-name kv-techhub-prod --name techhub-prod-postgres-admin-password' 'kv-password'
-
-            $result = Start-InfraDeploy @{ Mode = 'validate' }
-
-            $result.ExitCode | Should -Be 0
-            $env:POSTGRES_ADMIN_PASSWORD | Should -Be 'kv-password'
-        }
-
-        It "Exits 1 when POSTGRES_ADMIN_PASSWORD is not set and Key Vault does not provide it" {
-            $env:POSTGRES_ADMIN_PASSWORD = $null
-            Add-CliRule $cli 'az' '^az keyvault secret show' '' -ExitCode 1
-
-            $result = Start-InfraDeploy @{ Mode = 'whatif' }
-
-            $result.ExitCode | Should -Be 1
-            $result.Output | Should -Match 'POSTGRES_ADMIN_PASSWORD is not set'
-            Should -Invoke Test-AzDeployment -Times 0 -Exactly
-        }
-
-        It "Never prints the password" {
-            $env:POSTGRES_ADMIN_PASSWORD = 'super-secret-value'
-
-            $result = Start-InfraDeploy @{ Mode = 'validate' }
-
-            $result.Output | Should -Not -Match 'super-secret-value'
         }
     }
 

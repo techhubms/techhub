@@ -148,7 +148,6 @@ The production Key Vault (`kv-techhub-prod`) stores:
 
 - Wildcard TLS certificates for `*.hub.ms` and `*.xebia.ms`
 - GitHub registry token (`techhub-github-registry-token`) for App Service sites pulling from ghcr.io
-- PostgreSQL admin password (`techhub-prod-postgres-admin-password`) for infrastructure management
 - Newsletter ACS endpoint URL (`techhub-prod-newsletter-acs-endpoint`) — written automatically by `Sync-KeyVaultSecrets.ps1` from infra deployment outputs
 - Newsletter ACS sender address (`techhub-prod-acs-sender-address`) — written directly by Bicep from the ACS domain output
 - Newsletter unsubscribe HMAC key (`techhub-prod-newsletter-unsubscribe-secret`) for signing unsubscribe/confirm links
@@ -166,8 +165,8 @@ Security:
   [Service Endpoints Instead of Private Endpoints](#service-endpoints-instead-of-private-endpoints)
 - **Authorization**: RBAC (Key Vault Administrator role for admins; secret-scoped Key Vault Secrets
   User grants for each App Service identity). Web reads only the registry and E2E bypass secrets;
-  API reads the registry and three newsletter secrets. Neither receives the PostgreSQL admin password
-  or wildcard certificates. The old API vault-wide grant is removed only after both sites have
+  API reads the registry and three newsletter secrets. Neither receives the
+  wildcard certificates. The old API vault-wide grant is removed only after both sites have
   deployed and all six scoped grants are present.
 
 > **Note:** PostgreSQL connection strings and AI Foundry API keys are no longer stored in Key
@@ -195,7 +194,7 @@ See [wildcard-certificates.md](wildcard-certificates.md) for details.
 
 Production has a permanent PostgreSQL Flexible Server in `rg-techhub-prod`.
 
-- **Production**: `psql-techhub-prod` — permanent, public access with firewall rules; both password auth (for admin/emergency use) and Entra ID auth enabled
+- **Production**: `psql-techhub-prod` — permanent, public access with firewall rules; Entra ID authentication only (see [database.md](database.md#emergency-password-access))
 - **Public access**: Enabled with firewall rules for admin IPs only
 - **Private endpoint**: `pe-psql-techhub-prod` in `snet-private-endpoints`, resolved via the
   `privatelink.postgres.database.azure.com` Private DNS Zone linked to the VNet
@@ -312,8 +311,7 @@ A new environment or a recreated Web identity also requires the operator federat
 secrets must exist before Phase 1 can create their scoped assignments. The deployment principal
 needs permission to create role assignments and the custom email sender role definition. Deploy
 mode in both phases requires Azure CLI and Azure PowerShell to target the same tenant and
-subscription. PostgreSQL still permits password authentication for restore and emergency
-administration.
+subscription.
 
 ## Implementation Reference
 

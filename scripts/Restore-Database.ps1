@@ -23,13 +23,15 @@
 .PARAMETER ProductionConnectionString
     Optional. Full PostgreSQL connection string for the production database.
     Format: Host=<host>;Database=techhub;Username=<user>;Password=<pass>;SSL Mode=Require
-    When omitted, the script attempts to read it from environment variables or Azure secrets.
+    Production has password authentication disabled, so this only works after it has been
+    enabled again (see docs/database.md). Defaults to TECHHUB_PROD_DB_CONNECTION_STRING.
 
 .PARAMETER ProductionEntraUser
     Optional. PostgreSQL role mapped to your signed-in Azure CLI user or an Entra group.
-    Uses an Entra access token instead of fetching the administrator password from Key Vault.
-    Defaults to TECHHUB_PROD_DB_ENTRA_USER. Requires PostgreSQL client tools 17 or newer
-    and permission to dump the production database. Cannot be combined with a connection string.
+    Uses an Entra access token. Defaults to TECHHUB_PROD_DB_ENTRA_USER, or to the
+    'techhub-db-admins' group when no connection string is given. Requires PostgreSQL client
+    tools 17 or newer and permission to dump the production database. Cannot be combined
+    with a connection string.
 
 .PARAMETER TargetConnectionString
     Optional. Full PostgreSQL connection string for the target database.
@@ -383,7 +385,7 @@ if (-not $SkipDump) {
     if ($ProductionEntraUser -and $ProductionConnectionString) {
         throw "ProductionEntraUser cannot be combined with ProductionConnectionString."
     }
-    if (-not $ProductionConnectionString -and -not $ProductionEntraUser) {
+    if (-not $ProductionConnectionString -and -not $ProductionEntraUser -and $env:TECHHUB_PROD_DB_ENTRA_USER) {
         $ProductionEntraUser = $env:TECHHUB_PROD_DB_ENTRA_USER
     }
     if (-not $ProductionConnectionString) {
@@ -391,6 +393,9 @@ if (-not $SkipDump) {
     }
     if ($ProductionEntraUser -and $ProductionConnectionString) {
         throw "ProductionEntraUser cannot be combined with TECHHUB_PROD_DB_CONNECTION_STRING."
+    }
+    if (-not $ProductionConnectionString -and -not $ProductionEntraUser) {
+        $ProductionEntraUser = 'techhub-db-admins'
     }
 }
 
@@ -413,114 +418,6 @@ if (-not $SkipDump -and $ProductionEntraUser) {
     Write-Ok "Production connection configured for Entra authentication with verified TLS"
 }
 
-if (-not $SkipDump -and -not $ProductionConnectionString) {
-    # Try to fetch from Azure (requires az CLI login and VPN access)
-    Write-Detail "Attempting to read production connection string from Azure..."
-    try {
-        $prodRg = $prodResourceGroup
-        $prodServer = $prodPostgresServer
-        $prodDb = "techhub"
-        $adminUser = "techhubadmin"
-
-        # Get PostgreSQL server FQDN
-        $serverFqdn = az postgres flexible-server show `
-            --name $prodServer `
-            --resource-group $prodRg `
-            --query fullyQualifiedDomainName `
-            -o tsv 2>$null
-
-        if ($serverFqdn -and $LASTEXITCODE -eq 0) {
-            Write-Host "   Production server: $serverFqdn" -ForegroundColor Yellow
-
-            # Try to fetch password from Key Vault.
-            # The Key Vault is IP-restricted, so temporarily add the current outbound IP
-            # if the first attempt fails (matching the pattern in Sync-KeyVaultSecrets.ps1).
-            $adminPassword = $null
-            $kvVaultName = "kv-techhub-prod"
-            $kvSecretName = "techhub-prod-postgres-admin-password"
-            $kvIpWasAdded = $false
-            $kvAddedIpCidr = $null
-            try {
-                # First attempt — IP may already be in the allow-list
-                $kvPw = (az keyvault secret show `
-                    --vault-name $kvVaultName `
-                    --name $kvSecretName `
-                    --query value -o tsv 2>$null)
-
-                if ($LASTEXITCODE -ne 0) {
-                    # Access denied — detect current outbound IP and add it to the KV firewall
-                    Write-Detail "Key Vault access restricted — detecting current IP to add firewall rule..."
-                    $currentIp = Get-CurrentOutboundIp
-
-                    if ($currentIp) {
-                        $kvAddedIpCidr = "$currentIp/32"
-                        Write-Detail "Adding $currentIp to Key Vault firewall..."
-                        az keyvault network-rule add `
-                            --name $kvVaultName `
-                            --ip-address $kvAddedIpCidr `
-                            --output none 2>$null
-                        if ($LASTEXITCODE -eq 0) {
-                            $kvIpWasAdded = $true
-                            Write-Detail "Waiting for firewall rule to propagate..."
-                            $kvElapsed = 0
-                            while ($kvElapsed -lt 60) {
-                                Start-Sleep -Seconds 5
-                                $kvElapsed += 5
-                                az keyvault secret list --vault-name $kvVaultName --query '[]' --output none 2>$null
-                                if ($LASTEXITCODE -eq 0) { break }
-                                Write-Detail "  Still propagating (${kvElapsed}s)..."
-                            }
-                            # Retry secret fetch after firewall rule is active
-                            $kvPw = (az keyvault secret show `
-                                --vault-name $kvVaultName `
-                                --name $kvSecretName `
-                                --query value -o tsv 2>$null)
-                        }
-                    }
-                }
-
-                if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($kvPw)) {
-                    $adminPassword = $kvPw.Trim()
-                    Write-Ok "Retrieved production password from Key Vault"
-                }
-            } catch {
-                Write-Detail "Key Vault fetch error: $($_.Exception.Message)"
-            } finally {
-                if ($kvIpWasAdded -and $kvAddedIpCidr) {
-                    Write-Detail "Removing temporary Key Vault firewall rule ($kvAddedIpCidr)..."
-                    az keyvault network-rule remove `
-                        --name $kvVaultName `
-                        --ip-address $kvAddedIpCidr `
-                        --output none 2>$null
-                }
-            }
-
-            if (-not $adminPassword) {
-                # Fall back to interactive prompt
-                $securePassword = Read-Host -Prompt "   Enter production database password for '$adminUser'" -AsSecureString
-                $adminPassword = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto(
-                    [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
-                )
-            }
-
-            if (-not $adminPassword) {
-                Write-Fail "Password is required to connect to the production database."
-                exit 1
-            }
-            $ProductionConnectionString = "Host=$serverFqdn;Database=$prodDb;Username=$adminUser;Password=$adminPassword;SSL Mode=Require"
-            Write-Ok "Retrieved production server FQDN: $serverFqdn"
-        }
-        else {
-            Write-Fail "Could not retrieve production PostgreSQL FQDN. Ensure you are logged in to Azure CLI and connected via VPN."
-            Write-Fail "Alternatively, provide -ProductionConnectionString parameter."
-            exit 1
-        }
-    }
-    catch {
-        Write-Fail "Failed to retrieve production connection string: $($_.Exception.Message)"
-        exit 1
-    }
-}
 if (-not $SkipDump) {
     Write-Ok "Production connection string resolved"
 }
