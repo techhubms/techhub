@@ -61,7 +61,7 @@ foreach ($doc in $docs) {
     $docPath = Join-Path $root $doc
     $content = (Get-MarkdownWithoutCode $docPath) -replace '`[^`\n]*`', ''
 
-    foreach ($match in [regex]::Matches($content, '\[([^\]]*)\]\(([^)\s]+)\)')) {
+    foreach ($match in [regex]::Matches($content, '\[([^\]]*)\]\(([^)\s]+)(?:\s+(?:"[^"]*"|''[^'']*''))?\s*\)')) {
         $linkText = $match.Groups[1].Value
         $linkPath = $match.Groups[2].Value
 
